@@ -1,8 +1,16 @@
 import { NextRequest } from "next/server";
 import { jsonError, jsonOk } from "@/lib/api-utils";
+import { authorizeRequest, sanitizeServerError } from "@/lib/security";
 import { getSupabaseServerClient } from "@/lib/supabase";
 
 export async function GET(request: NextRequest) {
+  const auth = authorizeRequest(request, {
+    allowedRoles: ["kepala_sekolah", "admin_dinas", "korwil_3t", "publik"],
+    defaultRole: "publik",
+    rateLimitTier: "read",
+  });
+  if (!auth.ok) return auth.response;
+
   try {
     const supabase = getSupabaseServerClient();
     const { searchParams } = new URL(request.url);
@@ -33,13 +41,17 @@ export async function GET(request: NextRequest) {
 
     const { data, error } = await query;
     if (error) {
-      return jsonError(`Gagal memuat daftar sekolah: ${error.message}`, 500);
+      return jsonError(
+        `Gagal memuat daftar sekolah: ${error.message}`,
+        500,
+        undefined,
+        auth.rateLimit
+      );
     }
 
     const schools = data ?? [];
-    return jsonOk({ schools, count: schools.length });
+    return jsonOk({ schools, count: schools.length }, 200, auth.rateLimit);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Terjadi kesalahan server.";
-    return jsonError(message, 500);
+    return jsonError(sanitizeServerError(err), 500, undefined, auth.rateLimit);
   }
 }

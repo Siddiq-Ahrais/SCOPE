@@ -86,6 +86,13 @@ function createChain(result: { data: unknown; error: unknown }) {
   return chain;
 }
 
+function makeValidWebpBytes(size = 1024) {
+  const bytes = new Uint8Array(size);
+  // RIFF....WEBP magic header
+  bytes.set([0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50], 0);
+  return bytes;
+}
+
 function makeReportFormData(overrides?: Record<string, string>) {
   const fd = new FormData();
   fd.append("school_id", overrides?.school_id ?? SCHOOL_ID);
@@ -101,8 +108,8 @@ function makeReportFormData(overrides?: Record<string, string>) {
   fd.append("reported_lat", overrides?.reported_lat ?? "-7.4665");
   fd.append("reported_lng", overrides?.reported_lng ?? "107.3577");
   fd.append("privacy_attested", overrides?.privacy_attested ?? "true");
-  fd.append("photos", new File([new Uint8Array(1024)], "wide.webp", { type: "image/webp" }));
-  fd.append("photos", new File([new Uint8Array(1024)], "detail.webp", { type: "image/webp" }));
+  fd.append("photos", new File([makeValidWebpBytes()], "wide.webp", { type: "image/webp" }));
+  fd.append("photos", new File([makeValidWebpBytes()], "detail.webp", { type: "image/webp" }));
   return fd;
 }
 
@@ -586,7 +593,8 @@ describe("SCOPE API Route Handlers (PRD v2.0 — No Auth/Security Yet)", () => {
       from: vi.fn(() => createChain({ data: mockRows, error: null })),
     });
 
-    const res = await getKpi();
+    const req = new NextRequest("http://localhost/api/kpi");
+    const res = await getKpi(req);
     const body = await res.json();
 
     expect(res.status).toBe(200);

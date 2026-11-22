@@ -1,5 +1,7 @@
+import { NextRequest } from "next/server";
 import { jsonError, jsonOk, normalizeReportRow } from "@/lib/api-utils";
 import { computeAiOfficerAgreed } from "@/lib/scoring";
+import { authorizeRequest, sanitizeServerError } from "@/lib/security";
 import { getSupabaseServerClient } from "@/lib/supabase";
 import type { DamageCategory, ReportRecord, ReportStatus, School } from "@/lib/types";
 
@@ -25,16 +27,28 @@ function isCompleteReport(report: ReportRecord): boolean {
   return hasDescription && hasValidMultiPhoto && hasGps && hasPrivacyAttestation;
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  // PRD v2.0 Section 8.1: GET /api/kpi is restricted to Admin Dinas / Korwil
+  const auth = authorizeRequest(request, {
+    allowedRoles: ["admin_dinas", "korwil_3t"],
+    defaultRole: "admin_dinas",
+    rateLimitTier: "read",
+  });
+  if (!auth.ok) return auth.response;
+
   try {
-    // TODO(argon): Enforce Admin Dinas role check here.
     const supabase = getSupabaseServerClient();
     const { data, error } = await supabase
       .from("reports")
       .select("*, schools(id, is_remote_3t)");
 
     if (error) {
-      return jsonError(`Gagal menghitung KPI: ${error.message}`, 500);
+      return jsonError(
+        `Gagal menghitung KPI: ${error.message}`,
+        500,
+        undefined,
+        auth.rateLimit
+      );
     }
 
     const overallLeadHours: number[] = [];
@@ -66,7 +80,10 @@ export async function GET() {
     const rows = data ?? [];
     for (const row of rows) {
       const { schools: rawSchool, ...rawReport } = row as Record<string, unknown> & {
-        schools: Pick<School, "id" | "is_remote_3t"> | Array<Pick<School, "id" | "is_remote_3t">> | null;
+        schools:
+          | Pick<School, "id" | "is_remote_3t">
+          | Array<Pick<School, "id" | "is_remote_3t">>
+          | null;
       };
       const school = Array.isArray(rawSchool) ? rawSchool[0] : rawSchool;
       const isRemote3t = Boolean(school?.is_remote_3t);
@@ -117,38 +134,41 @@ export async function GET() {
         ? Number(((completeCount / totalReports) * 100).toFixed(1))
         : null;
 
-    return jsonOk({
-      verification_lead_time: {
-        overall_avg_hours: averageOrNull(overallLeadHours),
-        normal_avg_hours: averageOrNull(normalLeadHours),
-        remote_3t_avg_hours: averageOrNull(remote3tLeadHours),
-        verified_count: overallLeadHours.length,
-        verified_normal_count: normalLeadHours.length,
-        verified_3t_count: remote3tLeadHours.length,
+    return jsonOk(
+      {
+        verification_lead_time: {
+          overall_avg_hours: averageOrNull(overallLeadHours),
+          normal_avg_hours: averageOrNull(normalLeadHours),
+          remote_3t_avg_hours: averageOrNull(remote3tLeadHours),
+          verified_count: overallLeadHours.length,
+          verified_normal_count: normalLeadHours.length,
+          verified_3t_count: remote3tLeadHours.length,
+        },
+        ai_officer_agreement: {
+          rate_percent: agreementRate,
+          agreed_count: agreedCount,
+          evaluated_count: agreementEvaluatedCount,
+          rule: "|final_k - ai_recommended_k| <= 1",
+        },
+        report_completeness: {
+          rate_percent: completenessRate,
+          complete_count: completeCount,
+          total_count: totalReports,
+        },
+        breakdown: {
+          total_reports: totalReports,
+          by_status: byStatus,
+          by_category: byCategory,
+          fast_track_count: fastTrackCount,
+          remote_3t_count: remote3tCount,
+          manual_review_count: manualReviewCount,
+          needs_field_verification_count: needsFieldVerificationCount,
+        },
       },
-      ai_officer_agreement: {
-        rate_percent: agreementRate,
-        agreed_count: agreedCount,
-        evaluated_count: agreementEvaluatedCount,
-        rule: "|final_k - ai_recommended_k| <= 1",
-      },
-      report_completeness: {
-        rate_percent: completenessRate,
-        complete_count: completeCount,
-        total_count: totalReports,
-      },
-      breakdown: {
-        total_reports: totalReports,
-        by_status: byStatus,
-        by_category: byCategory,
-        fast_track_count: fastTrackCount,
-        remote_3t_count: remote3tCount,
-        manual_review_count: manualReviewCount,
-        needs_field_verification_count: needsFieldVerificationCount,
-      },
-    });
+      200,
+      auth.rateLimit
+    );
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Terjadi kesalahan server.";
-    return jsonError(message, 500);
+    return jsonError(sanitizeServerError(err), 500, undefined, auth.rateLimit);
   }
 }

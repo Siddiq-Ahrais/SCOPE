@@ -8,6 +8,7 @@ import {
   normalizeReportRow,
 } from "@/lib/api-utils";
 import { computeAiOfficerAgreed, evaluateReportScoring } from "@/lib/scoring";
+import { authorizeRequest, sanitizeServerError } from "@/lib/security";
 import { fetchImageAsBase64, getSupabaseServerClient } from "@/lib/supabase";
 import type { School } from "@/lib/types";
 import { uuidSchema } from "@/lib/validators";
@@ -18,13 +19,21 @@ interface RouteContext {
   params: Promise<{ id: string }>;
 }
 
-export async function POST(_request: NextRequest, context: RouteContext) {
+export async function POST(request: NextRequest, context: RouteContext) {
+  // PRD v2.0 Section 8.1: POST /api/reports/[id]/retriage is restricted to Admin Dinas / Korwil
+  const auth = authorizeRequest(request, {
+    allowedRoles: ["admin_dinas", "korwil_3t"],
+    defaultRole: "admin_dinas",
+    rateLimitTier: "ai_triage",
+    requireAdminTokenIfConfigured: true,
+  });
+  if (!auth.ok) return auth.response;
+
   try {
-    // TODO(argon): Enforce Admin Dinas role check here.
     const { id } = await context.params;
     const idCheck = uuidSchema.safeParse(id);
     if (!idCheck.success) {
-      return jsonError("Format report id tidak valid.", 400);
+      return jsonError("Format report id tidak valid.", 400, undefined, auth.rateLimit);
     }
 
     const supabase = getSupabaseServerClient();
@@ -35,10 +44,15 @@ export async function POST(_request: NextRequest, context: RouteContext) {
       .maybeSingle();
 
     if (error) {
-      return jsonError(`Gagal memuat laporan: ${error.message}`, 500);
+      return jsonError(
+        `Gagal memuat laporan: ${error.message}`,
+        500,
+        undefined,
+        auth.rateLimit
+      );
     }
     if (!data) {
-      return jsonError("Laporan tidak ditemukan.", 404);
+      return jsonError("Laporan tidak ditemukan.", 404, undefined, auth.rateLimit);
     }
 
     const { schools: rawSchool, ...rawReport } = data as Record<string, unknown> & {
@@ -46,12 +60,22 @@ export async function POST(_request: NextRequest, context: RouteContext) {
     };
     const school = Array.isArray(rawSchool) ? rawSchool[0] : rawSchool;
     if (!school) {
-      return jsonError("Profil sekolah terkait laporan tidak ditemukan.", 500);
+      return jsonError(
+        "Profil sekolah terkait laporan tidak ditemukan.",
+        500,
+        undefined,
+        auth.rateLimit
+      );
     }
 
     const report = normalizeReportRow(rawReport);
     if (report.photos_json.length === 0) {
-      return jsonError("Laporan tidak memiliki foto untuk dilakukan retriage AI.", 400);
+      return jsonError(
+        "Laporan tidak memiliki foto untuk dilakukan retriage AI.",
+        400,
+        undefined,
+        auth.rateLimit
+      );
     }
 
     const aiPhotos: AiPhotoInput[] = await Promise.all(
@@ -73,11 +97,16 @@ export async function POST(_request: NextRequest, context: RouteContext) {
     });
 
     if (aiResult.outcome === "rejected_privacy") {
-      return jsonError(aiResult.privacy_rejection_reason, 422, {
-        code: "PRIVACY_FACE_DETECTED",
-        flagged_photo_indices: aiResult.flagged_photo_indices,
-        ai_model_used: aiResult.ai_model_used,
-      });
+      return jsonError(
+        aiResult.privacy_rejection_reason,
+        422,
+        {
+          code: "PRIVACY_FACE_DETECTED",
+          flagged_photo_indices: aiResult.flagged_photo_indices,
+          ai_model_used: aiResult.ai_model_used,
+        },
+        auth.rateLimit
+      );
     }
 
     const weights = await getActiveWeights(supabase);
@@ -121,7 +150,12 @@ export async function POST(_request: NextRequest, context: RouteContext) {
       .single();
 
     if (updateError) {
-      return jsonError(`Gagal memperbarui hasil retriage AI: ${updateError.message}`, 500);
+      return jsonError(
+        `Gagal memperbarui hasil retriage AI: ${updateError.message}`,
+        500,
+        undefined,
+        auth.rateLimit
+      );
     }
 
     const hydrated = hydrateReportWithSchool(
@@ -130,12 +164,15 @@ export async function POST(_request: NextRequest, context: RouteContext) {
       weights
     );
 
-    return jsonOk({
-      report: hydrated,
-      ai_outcome: aiResult.outcome,
-    });
+    return jsonOk(
+      {
+        report: hydrated,
+        ai_outcome: aiResult.outcome,
+      },
+      200,
+      auth.rateLimit
+    );
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Terjadi kesalahan server.";
-    return jsonError(message, 500);
+    return jsonError(sanitizeServerError(err), 500, undefined, auth.rateLimit);
   }
 }

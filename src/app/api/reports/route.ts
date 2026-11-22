@@ -12,6 +12,11 @@ import {
 import { evaluateLocationProximity } from "@/lib/geo";
 import { evaluateReportScoring, sortInternalTriageReports } from "@/lib/scoring";
 import {
+  authorizeRequest,
+  sanitizeServerError,
+  validateImageMagicBytes,
+} from "@/lib/security";
+import {
   getSupabaseServerClient,
   isPostgresUniqueViolation,
   removeStorageFiles,
@@ -28,8 +33,16 @@ import {
 export const maxDuration = 30;
 
 export async function GET(request: NextRequest) {
+  // PRD v2.0 Section 8.1: GET /api/reports is allowed for Admin / Kepala Sekolah
+  // (Publik uses GET /api/public/reports).
+  const auth = authorizeRequest(request, {
+    allowedRoles: ["admin_dinas", "korwil_3t", "kepala_sekolah"],
+    defaultRole: "admin_dinas",
+    rateLimitTier: "read",
+  });
+  if (!auth.ok) return auth.response;
+
   try {
-    // TODO(argon): Add role scoping / authorization checks if required.
     const { searchParams } = new URL(request.url);
     const rawFilters = {
       category: searchParams.get("category") ?? undefined,
@@ -43,9 +56,12 @@ export async function GET(request: NextRequest) {
 
     const filterCheck = reportsFilterQuerySchema.safeParse(rawFilters);
     if (!filterCheck.success) {
-      return jsonError("Parameter filter tidak valid.", 400, {
-        issues: filterCheck.error.flatten(),
-      });
+      return jsonError(
+        "Parameter filter tidak valid.",
+        400,
+        { issues: filterCheck.error.flatten() },
+        auth.rateLimit
+      );
     }
 
     const filters = filterCheck.data;
@@ -72,7 +88,12 @@ export async function GET(request: NextRequest) {
 
     const { data, error } = await query;
     if (error) {
-      return jsonError(`Gagal memuat daftar laporan: ${error.message}`, 500);
+      return jsonError(
+        `Gagal memuat daftar laporan: ${error.message}`,
+        500,
+        undefined,
+        auth.rateLimit
+      );
     }
 
     const now = new Date();
@@ -101,14 +122,17 @@ export async function GET(request: NextRequest) {
     }
 
     const sorted = sortInternalTriageReports(hydrated);
-    return jsonOk({
-      reports: sorted,
-      count: sorted.length,
-      weights,
-    });
+    return jsonOk(
+      {
+        reports: sorted,
+        count: sorted.length,
+        weights,
+      },
+      200,
+      auth.rateLimit
+    );
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Terjadi kesalahan server.";
-    return jsonError(message, 500);
+    return jsonError(sanitizeServerError(err), 500, undefined, auth.rateLimit);
   }
 }
 
@@ -126,13 +150,22 @@ function parseShotTypesFromFormData(formData: FormData): unknown[] {
 }
 
 export async function POST(request: NextRequest) {
+  // PRD v2.0 Section 8.1: POST /api/reports allowed for Kepala Sekolah (and Admin Dinas for pilot ops)
+  const auth = authorizeRequest(request, {
+    allowedRoles: ["kepala_sekolah", "admin_dinas"],
+    defaultRole: "kepala_sekolah",
+    rateLimitTier: "ai_triage",
+  });
+  if (!auth.ok) return auth.response;
+
   try {
-    // TODO(argon): Enforce Kepala Sekolah / reporter authentication & rate limiting here.
     const contentType = request.headers.get("content-type") ?? "";
     if (!contentType.includes("multipart/form-data")) {
       return jsonError(
         "POST /api/reports wajib menggunakan multipart/form-data untuk unggahan multi-foto.",
-        400
+        400,
+        undefined,
+        auth.rateLimit
       );
     }
 
@@ -151,9 +184,12 @@ export async function POST(request: NextRequest) {
     });
 
     if (!fieldParse.success) {
-      return jsonError("Validasi data laporan gagal.", 400, {
-        issues: fieldParse.error.flatten(),
-      });
+      return jsonError(
+        "Validasi data laporan gagal.",
+        400,
+        { issues: fieldParse.error.flatten() },
+        auth.rateLimit
+      );
     }
 
     const rawPhotoEntries = [
@@ -167,7 +203,30 @@ export async function POST(request: NextRequest) {
     const photoValidation = validateUploadedPhotos(photoFiles, { shotTypes });
 
     if (!photoValidation.ok) {
-      return jsonError(photoValidation.error, 400);
+      return jsonError(photoValidation.error, 400, undefined, auth.rateLimit);
+    }
+
+    // Binary magic-byte inspection on all photos before reading into AI / Storage
+    const aiPhotos: AiPhotoInput[] = [];
+    for (const item of photoValidation.photos) {
+      const arrayBuf = await item.file.arrayBuffer();
+      const bytes = new Uint8Array(arrayBuf);
+      const magicCheck = validateImageMagicBytes(bytes, item.mime_type);
+      if (!magicCheck.ok) {
+        return jsonError(
+          `Foto #${item.index + 1} ditolak oleh validasi keamanan biner: ${magicCheck.error}`,
+          400,
+          { code: "INVALID_IMAGE_SIGNATURE", photo_index: item.index },
+          auth.rateLimit
+        );
+      }
+
+      aiPhotos.push({
+        index: item.index,
+        shot_type: item.shot_type,
+        mime_type: magicCheck.detectedFormat,
+        base64: Buffer.from(bytes).toString("base64"),
+      });
     }
 
     const fields = fieldParse.data;
@@ -183,10 +242,20 @@ export async function POST(request: NextRequest) {
       .maybeSingle();
 
     if (schoolError) {
-      return jsonError(`Gagal memeriksa profil sekolah: ${schoolError.message}`, 500);
+      return jsonError(
+        `Gagal memeriksa profil sekolah: ${schoolError.message}`,
+        500,
+        undefined,
+        auth.rateLimit
+      );
     }
     if (!school) {
-      return jsonError("Sekolah tidak ditemukan di direktori.", 404);
+      return jsonError(
+        "Sekolah tidak ditemukan di direktori.",
+        404,
+        undefined,
+        auth.rateLimit
+      );
     }
 
     // 2. Anti-bias upper bound check: affected_students <= school.student_count
@@ -197,7 +266,8 @@ export async function POST(request: NextRequest) {
         {
           code: "AFFECTED_STUDENTS_EXCEEDS_TOTAL",
           school_student_count: school.student_count,
-        }
+        },
+        auth.rateLimit
       );
     }
 
@@ -211,7 +281,12 @@ export async function POST(request: NextRequest) {
       .maybeSingle();
 
     if (dupCheckError) {
-      return jsonError(`Gagal memeriksa duplikasi laporan aktif: ${dupCheckError.message}`, 500);
+      return jsonError(
+        `Gagal memeriksa duplikasi laporan aktif: ${dupCheckError.message}`,
+        500,
+        undefined,
+        auth.rateLimit
+      );
     }
     if (existingActive) {
       return jsonError(
@@ -222,7 +297,8 @@ export async function POST(request: NextRequest) {
           existing_report_id: existingActive.id,
           existing_report_code: existingActive.report_code,
           existing_status: existingActive.status,
-        }
+        },
+        auth.rateLimit
       );
     }
 
@@ -235,15 +311,6 @@ export async function POST(request: NextRequest) {
     );
 
     // 5. Privacy Layer 2 & Multi-Photo AI Triage (1 call BEFORE Storage upload)
-    const aiPhotos: AiPhotoInput[] = await Promise.all(
-      photoValidation.photos.map(async (item) => ({
-        index: item.index,
-        shot_type: item.shot_type,
-        mime_type: item.mime_type,
-        base64: Buffer.from(await item.file.arrayBuffer()).toString("base64"),
-      }))
-    );
-
     const aiResult = await runMultiPhotoAiTriage({
       category: fields.category,
       description: fields.description,
@@ -252,11 +319,16 @@ export async function POST(request: NextRequest) {
 
     // Reject-on-detect BEFORE writing to Supabase Storage or PostgreSQL
     if (aiResult.outcome === "rejected_privacy") {
-      return jsonError(aiResult.privacy_rejection_reason, 422, {
-        code: "PRIVACY_FACE_DETECTED",
-        flagged_photo_indices: aiResult.flagged_photo_indices,
-        ai_model_used: aiResult.ai_model_used,
-      });
+      return jsonError(
+        aiResult.privacy_rejection_reason,
+        422,
+        {
+          code: "PRIVACY_FACE_DETECTED",
+          flagged_photo_indices: aiResult.flagged_photo_indices,
+          ai_model_used: aiResult.ai_model_used,
+        },
+        auth.rateLimit
+      );
     }
 
     // 6. Upload approved photos to Supabase Storage
@@ -336,11 +408,17 @@ export async function POST(request: NextRequest) {
         return jsonError(
           `Sekolah ini sudah memiliki laporan aktif pada kategori '${fields.category}'.`,
           409,
-          { code: "DUPLICATE_ACTIVE_REPORT" }
+          { code: "DUPLICATE_ACTIVE_REPORT" },
+          auth.rateLimit
         );
       }
 
-      return jsonError(`Gagal menyimpan laporan ke basis data: ${insertError.message}`, 500);
+      return jsonError(
+        `Gagal menyimpan laporan ke basis data: ${insertError.message}`,
+        500,
+        undefined,
+        auth.rateLimit
+      );
     }
 
     const { data: historyRow } = await supabase
@@ -349,7 +427,7 @@ export async function POST(request: NextRequest) {
         report_id: insertedReport.id,
         from_status: null,
         to_status: "submitted",
-        changed_by_role: "kepala_sekolah",
+        changed_by_role: auth.role,
         note: `Laporan dikirim dengan ${uploaded.photos.length} foto bukti (${proximity.location_label}).`,
       })
       .select("*")
@@ -365,13 +443,15 @@ export async function POST(request: NextRequest) {
       }
     );
 
-    return jsonCreated({
-      report: hydrated,
-      location: proximity,
-      ai_outcome: aiResult.outcome,
-    });
+    return jsonCreated(
+      {
+        report: hydrated,
+        location: proximity,
+        ai_outcome: aiResult.outcome,
+      },
+      auth.rateLimit
+    );
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Terjadi kesalahan server.";
-    return jsonError(message, 500);
+    return jsonError(sanitizeServerError(err), 500, undefined, auth.rateLimit);
   }
 }

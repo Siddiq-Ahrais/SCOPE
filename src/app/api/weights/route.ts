@@ -6,10 +6,18 @@ import {
   normalizeReportRow,
 } from "@/lib/api-utils";
 import { evaluateReportScoring } from "@/lib/scoring";
+import { authorizeRequest, sanitizeServerError } from "@/lib/security";
 import { getSupabaseServerClient } from "@/lib/supabase";
 import { updateWeightsSchema } from "@/lib/validators";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const auth = authorizeRequest(request, {
+    allowedRoles: ["kepala_sekolah", "admin_dinas", "korwil_3t", "publik"],
+    defaultRole: "publik",
+    rateLimitTier: "read",
+  });
+  if (!auth.ok) return auth.response;
+
   try {
     const supabase = getSupabaseServerClient();
     const [weights, historyRes] = await Promise.all([
@@ -24,41 +32,57 @@ export async function GET() {
     if (historyRes.error) {
       return jsonError(
         `Gagal memuat riwayat konfigurasi bobot: ${historyRes.error.message}`,
-        500
+        500,
+        undefined,
+        auth.rateLimit
       );
     }
 
-    return jsonOk({
-      weights,
-      history: (historyRes.data ?? []).map((row) => ({
-        ...row,
-        w_damage: Number(row.w_damage),
-        w_safety: Number(row.w_safety),
-        w_students: Number(row.w_students),
-        w_waiting: Number(row.w_waiting),
-      })),
-    });
+    return jsonOk(
+      {
+        weights,
+        history: (historyRes.data ?? []).map((row) => ({
+          ...row,
+          w_damage: Number(row.w_damage),
+          w_safety: Number(row.w_safety),
+          w_students: Number(row.w_students),
+          w_waiting: Number(row.w_waiting),
+        })),
+      },
+      200,
+      auth.rateLimit
+    );
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Terjadi kesalahan server.";
-    return jsonError(message, 500);
+    return jsonError(sanitizeServerError(err), 500, undefined, auth.rateLimit);
   }
 }
 
 export async function PUT(request: NextRequest) {
+  // PRD v2.0 Section 8.1: PUT /api/weights is restricted strictly to Admin Dinas
+  const auth = authorizeRequest(request, {
+    allowedRoles: ["admin_dinas"],
+    defaultRole: "admin_dinas",
+    rateLimitTier: "mutation",
+    requireAdminTokenIfConfigured: true,
+  });
+  if (!auth.ok) return auth.response;
+
   try {
-    // TODO(argon): Enforce Admin Dinas role check here.
     let rawBody: unknown;
     try {
       rawBody = await request.json();
     } catch {
-      return jsonError("Body JSON tidak valid.", 400);
+      return jsonError("Body JSON tidak valid.", 400, undefined, auth.rateLimit);
     }
 
     const parsed = updateWeightsSchema.safeParse(rawBody);
     if (!parsed.success) {
-      return jsonError("Konfigurasi bobot melanggar batas pengaman (weight guardrails).", 400, {
-        issues: parsed.error.flatten(),
-      });
+      return jsonError(
+        "Konfigurasi bobot melanggar batas pengaman (weight guardrails).",
+        400,
+        { issues: parsed.error.flatten() },
+        auth.rateLimit
+      );
     }
 
     const { w_damage, w_safety, w_students, w_waiting, reason, updated_by, changed_by_role } =
@@ -87,7 +111,12 @@ export async function PUT(request: NextRequest) {
       .single();
 
     if (upsertError) {
-      return jsonError(`Gagal menyimpan konfigurasi bobot: ${upsertError.message}`, 500);
+      return jsonError(
+        `Gagal menyimpan konfigurasi bobot: ${upsertError.message}`,
+        500,
+        undefined,
+        auth.rateLimit
+      );
     }
 
     const { data: historyEntry, error: historyError } = await supabase
@@ -102,7 +131,12 @@ export async function PUT(request: NextRequest) {
       .single();
 
     if (historyError) {
-      return jsonError(`Bobot diperbarui namun gagal menulis histori audit: ${historyError.message}`, 500);
+      return jsonError(
+        `Bobot diperbarui namun gagal menulis histori audit: ${historyError.message}`,
+        500,
+        undefined,
+        auth.rateLimit
+      );
     }
 
     // Recalculate stored priority scores across all reports deterministically
@@ -115,7 +149,9 @@ export async function PUT(request: NextRequest) {
     if (reportsError) {
       return jsonError(
         `Bobot diperbarui namun gagal memuat laporan untuk kalkulasi ulang: ${reportsError.message}`,
-        500
+        500,
+        undefined,
+        auth.rateLimit
       );
     }
 
@@ -152,25 +188,28 @@ export async function PUT(request: NextRequest) {
 
     await Promise.all(updatePromises);
 
-    return jsonOk({
-      weights: {
-        ...updatedWeights,
-        w_damage: Number(updatedWeights.w_damage),
-        w_safety: Number(updatedWeights.w_safety),
-        w_students: Number(updatedWeights.w_students),
-        w_waiting: Number(updatedWeights.w_waiting),
+    return jsonOk(
+      {
+        weights: {
+          ...updatedWeights,
+          w_damage: Number(updatedWeights.w_damage),
+          w_safety: Number(updatedWeights.w_safety),
+          w_students: Number(updatedWeights.w_students),
+          w_waiting: Number(updatedWeights.w_waiting),
+        },
+        history_entry: {
+          ...historyEntry,
+          w_damage: Number(historyEntry.w_damage),
+          w_safety: Number(historyEntry.w_safety),
+          w_students: Number(historyEntry.w_students),
+          w_waiting: Number(historyEntry.w_waiting),
+        },
+        recalculated_reports_count: updatePromises.length,
       },
-      history_entry: {
-        ...historyEntry,
-        w_damage: Number(historyEntry.w_damage),
-        w_safety: Number(historyEntry.w_safety),
-        w_students: Number(historyEntry.w_students),
-        w_waiting: Number(historyEntry.w_waiting),
-      },
-      recalculated_reports_count: updatePromises.length,
-    });
+      200,
+      auth.rateLimit
+    );
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Terjadi kesalahan server.";
-    return jsonError(message, 500);
+    return jsonError(sanitizeServerError(err), 500, undefined, auth.rateLimit);
   }
 }

@@ -7,6 +7,11 @@ import {
   normalizeReportRow,
 } from "@/lib/api-utils";
 import {
+  authorizeRequest,
+  sanitizeServerError,
+  validateImageMagicBytes,
+} from "@/lib/security";
+import {
   COMPLETION_PHOTOS_BUCKET,
   getSupabaseServerClient,
   removeStorageFiles,
@@ -28,12 +33,20 @@ interface RouteContext {
 }
 
 export async function PATCH(request: NextRequest, context: RouteContext) {
+  // PRD v2.0 Section 8.1: PATCH /api/reports/[id]/status is restricted to Admin Dinas
+  const auth = authorizeRequest(request, {
+    allowedRoles: ["admin_dinas"],
+    defaultRole: "admin_dinas",
+    rateLimitTier: "mutation",
+    requireAdminTokenIfConfigured: true,
+  });
+  if (!auth.ok) return auth.response;
+
   try {
-    // TODO(argon): Enforce Admin Dinas role check here.
     const { id } = await context.params;
     const idCheck = uuidSchema.safeParse(id);
     if (!idCheck.success) {
-      return jsonError("Format report id tidak valid.", 400);
+      return jsonError("Format report id tidak valid.", 400, undefined, auth.rateLimit);
     }
 
     const contentType = request.headers.get("content-type") ?? "";
@@ -48,7 +61,12 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         try {
           parsedUrls = JSON.parse(rawUrls);
         } catch {
-          return jsonError("Format JSON completion_photos_json tidak valid.", 400);
+          return jsonError(
+            "Format JSON completion_photos_json tidak valid.",
+            400,
+            undefined,
+            auth.rateLimit
+          );
         }
       }
 
@@ -57,7 +75,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         note: formData.get("note") ? String(formData.get("note")) : null,
         changed_by_role: formData.get("changed_by_role")
           ? String(formData.get("changed_by_role"))
-          : "admin_dinas",
+          : auth.role,
         completion_photos_json: parsedUrls,
       };
 
@@ -70,15 +88,18 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       try {
         statusInput = await request.json();
       } catch {
-        return jsonError("Body JSON tidak valid.", 400);
+        return jsonError("Body JSON tidak valid.", 400, undefined, auth.rateLimit);
       }
     }
 
     const parsed = updateReportStatusSchema.safeParse(statusInput);
     if (!parsed.success) {
-      return jsonError("Validasi perubahan status gagal.", 400, {
-        issues: parsed.error.flatten(),
-      });
+      return jsonError(
+        "Validasi perubahan status gagal.",
+        400,
+        { issues: parsed.error.flatten() },
+        auth.rateLimit
+      );
     }
 
     const supabase = getSupabaseServerClient();
@@ -89,10 +110,15 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       .maybeSingle();
 
     if (error) {
-      return jsonError(`Gagal memuat laporan: ${error.message}`, 500);
+      return jsonError(
+        `Gagal memuat laporan: ${error.message}`,
+        500,
+        undefined,
+        auth.rateLimit
+      );
     }
     if (!data) {
-      return jsonError("Laporan tidak ditemukan.", 404);
+      return jsonError("Laporan tidak ditemukan.", 404, undefined, auth.rateLimit);
     }
 
     const { schools: rawSchool, ...rawReport } = data as Record<string, unknown> & {
@@ -100,7 +126,12 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     };
     const school = Array.isArray(rawSchool) ? rawSchool[0] : rawSchool;
     if (!school) {
-      return jsonError("Profil sekolah terkait laporan tidak ditemukan.", 500);
+      return jsonError(
+        "Profil sekolah terkait laporan tidak ditemukan.",
+        500,
+        undefined,
+        auth.rateLimit
+      );
     }
 
     const report = normalizeReportRow(rawReport);
@@ -109,7 +140,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       return jsonError(
         "Laporan masih berstatus 'submitted'. Lakukan verifikasi (PATCH /api/reports/[id]/verify) terlebih dahulu sebelum memindahkan status ke anggaran/perbaikan/selesai.",
         400,
-        { code: "VERIFICATION_REQUIRED" }
+        { code: "VERIFICATION_REQUIRED" },
+        auth.rateLimit
       );
     }
 
@@ -123,7 +155,20 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         maxCount: 5,
       });
       if (!photoValidation.ok) {
-        return jsonError(photoValidation.error, 400);
+        return jsonError(photoValidation.error, 400, undefined, auth.rateLimit);
+      }
+
+      for (const item of photoValidation.photos) {
+        const bytes = new Uint8Array(await item.file.arrayBuffer());
+        const magicCheck = validateImageMagicBytes(bytes, item.mime_type);
+        if (!magicCheck.ok) {
+          return jsonError(
+            `Foto pasca-perbaikan #${item.index + 1} ditolak oleh validasi keamanan biner: ${magicCheck.error}`,
+            400,
+            { code: "INVALID_IMAGE_SIGNATURE", photo_index: item.index },
+            auth.rateLimit
+          );
+        }
       }
 
       const uploaded = await uploadCompletionPhotos(
@@ -139,7 +184,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       return jsonError(
         "Transisi ke status 'completed' (Selesai) wajib menyertakan minimal 1 foto bukti pasca-perbaikan.",
         400,
-        { code: "COMPLETION_PHOTO_REQUIRED" }
+        { code: "COMPLETION_PHOTO_REQUIRED" },
+        auth.rateLimit
       );
     }
 
@@ -157,7 +203,12 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       if (uploadedPaths.length > 0) {
         await removeStorageFiles(supabase, COMPLETION_PHOTOS_BUCKET, uploadedPaths);
       }
-      return jsonError(`Gagal memperbarui status laporan: ${updateError.message}`, 500);
+      return jsonError(
+        `Gagal memperbarui status laporan: ${updateError.message}`,
+        500,
+        undefined,
+        auth.rateLimit
+      );
     }
 
     await supabase.from("report_status_history").insert({
@@ -188,9 +239,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       }
     );
 
-    return jsonOk({ report: hydrated });
+    return jsonOk({ report: hydrated }, 200, auth.rateLimit);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Terjadi kesalahan server.";
-    return jsonError(message, 500);
+    return jsonError(sanitizeServerError(err), 500, undefined, auth.rateLimit);
   }
 }

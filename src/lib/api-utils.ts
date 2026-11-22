@@ -2,6 +2,10 @@ import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  applySecurityHeaders,
+  type RateLimitCheckResult,
+} from "@/lib/security";
+import {
   buildRankExplainability,
   DEFAULT_WEIGHTS,
   evaluateReportScoring,
@@ -15,20 +19,31 @@ import type {
   School,
 } from "@/lib/types";
 
-export function jsonOk<T>(data: T, status = 200): NextResponse {
-  return NextResponse.json(data, { status });
+export function jsonOk<T>(
+  data: T,
+  status = 200,
+  rateLimit?: RateLimitCheckResult
+): NextResponse {
+  return applySecurityHeaders(NextResponse.json(data, { status }), rateLimit);
 }
 
-export function jsonCreated<T>(data: T): NextResponse {
-  return NextResponse.json(data, { status: 201 });
+export function jsonCreated<T>(
+  data: T,
+  rateLimit?: RateLimitCheckResult
+): NextResponse {
+  return applySecurityHeaders(NextResponse.json(data, { status: 201 }), rateLimit);
 }
 
 export function jsonError(
   error: string,
   status: number,
-  extra?: Record<string, unknown>
+  extra?: Record<string, unknown>,
+  rateLimit?: RateLimitCheckResult
 ): NextResponse {
-  return NextResponse.json({ error, ...(extra ?? {}) }, { status });
+  return applySecurityHeaders(
+    NextResponse.json({ error, ...(extra ?? {}) }, { status }),
+    rateLimit
+  );
 }
 
 export function generateReportCode(now: Date = new Date()): string {

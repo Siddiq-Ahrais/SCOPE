@@ -7,6 +7,7 @@ import {
   normalizeReportRow,
   toPublicReportItem,
 } from "@/lib/api-utils";
+import { authorizeRequest, sanitizeServerError } from "@/lib/security";
 import { getSupabaseServerClient } from "@/lib/supabase";
 import type { ReportStatusHistoryEntry, School } from "@/lib/types";
 import { uuidSchema } from "@/lib/validators";
@@ -16,15 +17,24 @@ interface RouteContext {
 }
 
 export async function GET(request: NextRequest, context: RouteContext) {
+  const auth = authorizeRequest(request, {
+    allowedRoles: ["kepala_sekolah", "admin_dinas", "korwil_3t", "publik"],
+    defaultRole: "admin_dinas",
+    rateLimitTier: "read",
+  });
+  if (!auth.ok) return auth.response;
+
   try {
     const { id } = await context.params;
     const idCheck = uuidSchema.safeParse(id);
     if (!idCheck.success) {
-      return jsonError("Format report id tidak valid.", 400);
+      return jsonError("Format report id tidak valid.", 400, undefined, auth.rateLimit);
     }
 
     const { searchParams } = new URL(request.url);
-    const isPublicView = searchParams.get("view") === "public";
+    // Automatically redact internal fields if caller role is 'publik' or view=public
+    const isPublicView =
+      searchParams.get("view") === "public" || auth.role === "publik";
 
     const supabase = getSupabaseServerClient();
     const [reportRes, historyRes, weights] = await Promise.all([
@@ -42,13 +52,23 @@ export async function GET(request: NextRequest, context: RouteContext) {
     ]);
 
     if (reportRes.error) {
-      return jsonError(`Gagal memuat detail laporan: ${reportRes.error.message}`, 500);
+      return jsonError(
+        `Gagal memuat detail laporan: ${reportRes.error.message}`,
+        500,
+        undefined,
+        auth.rateLimit
+      );
     }
     if (!reportRes.data) {
-      return jsonError("Laporan tidak ditemukan.", 404);
+      return jsonError("Laporan tidak ditemukan.", 404, undefined, auth.rateLimit);
     }
     if (historyRes.error) {
-      return jsonError(`Gagal memuat riwayat status: ${historyRes.error.message}`, 500);
+      return jsonError(
+        `Gagal memuat riwayat status: ${historyRes.error.message}`,
+        500,
+        undefined,
+        auth.rateLimit
+      );
     }
 
     const { schools: rawSchool, ...rawReport } = reportRes.data as Record<
@@ -57,7 +77,12 @@ export async function GET(request: NextRequest, context: RouteContext) {
     > & { schools: School | School[] | null };
     const school = Array.isArray(rawSchool) ? rawSchool[0] : rawSchool;
     if (!school) {
-      return jsonError("Profil sekolah terkait laporan tidak ditemukan.", 500);
+      return jsonError(
+        "Profil sekolah terkait laporan tidak ditemukan.",
+        500,
+        undefined,
+        auth.rateLimit
+      );
     }
 
     const hydrated = hydrateReportWithSchool(
@@ -70,15 +95,18 @@ export async function GET(request: NextRequest, context: RouteContext) {
     );
 
     if (isPublicView) {
-      return jsonOk({
-        report: toPublicReportItem(hydrated, null),
-        weights,
-      });
+      return jsonOk(
+        {
+          report: toPublicReportItem(hydrated, null),
+          weights,
+        },
+        200,
+        auth.rateLimit
+      );
     }
 
-    return jsonOk({ report: hydrated, weights });
+    return jsonOk({ report: hydrated, weights }, 200, auth.rateLimit);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Terjadi kesalahan server.";
-    return jsonError(message, 500);
+    return jsonError(sanitizeServerError(err), 500, undefined, auth.rateLimit);
   }
 }

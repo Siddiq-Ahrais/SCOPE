@@ -8,6 +8,7 @@ import {
   toPublicReportItem,
 } from "@/lib/api-utils";
 import { partitionPublicReports } from "@/lib/scoring";
+import { authorizeRequest, sanitizeServerError } from "@/lib/security";
 import { getSupabaseServerClient } from "@/lib/supabase";
 import type {
   ReportStatusHistoryEntry,
@@ -17,6 +18,13 @@ import type {
 import { damageCategorySchema } from "@/lib/validators";
 
 export async function GET(request: NextRequest) {
+  const auth = authorizeRequest(request, {
+    allowedRoles: ["publik", "kepala_sekolah", "admin_dinas", "korwil_3t"],
+    defaultRole: "publik",
+    rateLimitTier: "read",
+  });
+  if (!auth.ok) return auth.response;
+
   try {
     const { searchParams } = new URL(request.url);
     const categoryParam = searchParams.get("category");
@@ -26,7 +34,12 @@ export async function GET(request: NextRequest) {
     if (categoryParam) {
       const catCheck = damageCategorySchema.safeParse(categoryParam);
       if (!catCheck.success) {
-        return jsonError("Parameter category tidak valid (gunakan atap, sanitasi, atau kelistrikan).", 400);
+        return jsonError(
+          "Parameter category tidak valid (gunakan atap, sanitasi, atau kelistrikan).",
+          400,
+          undefined,
+          auth.rateLimit
+        );
       }
       categoryFilter = catCheck.data;
     }
@@ -48,10 +61,20 @@ export async function GET(request: NextRequest) {
     ]);
 
     if (reportsRes.error) {
-      return jsonError(`Gagal memuat laporan publik: ${reportsRes.error.message}`, 500);
+      return jsonError(
+        `Gagal memuat laporan publik: ${reportsRes.error.message}`,
+        500,
+        undefined,
+        auth.rateLimit
+      );
     }
     if (historyRes.error) {
-      return jsonError(`Gagal memuat linimasa status: ${historyRes.error.message}`, 500);
+      return jsonError(
+        `Gagal memuat linimasa status: ${historyRes.error.message}`,
+        500,
+        undefined,
+        auth.rateLimit
+      );
     }
 
     const historyByReport = new Map<string, ReportStatusHistoryEntry[]>();
@@ -92,18 +115,21 @@ export async function GET(request: NextRequest) {
       toPublicReportItem(item, null)
     );
 
-    return jsonOk({
-      verified_ranked: publicVerified,
-      pending_verification: publicPending,
-      weights,
-      counts: {
-        verified_ranked: publicVerified.length,
-        pending_verification: publicPending.length,
-        fast_track: publicVerified.filter((item) => item.is_safety_fast_track).length,
+    return jsonOk(
+      {
+        verified_ranked: publicVerified,
+        pending_verification: publicPending,
+        weights,
+        counts: {
+          verified_ranked: publicVerified.length,
+          pending_verification: publicPending.length,
+          fast_track: publicVerified.filter((item) => item.is_safety_fast_track).length,
+        },
       },
-    });
+      200,
+      auth.rateLimit
+    );
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Terjadi kesalahan server.";
-    return jsonError(message, 500);
+    return jsonError(sanitizeServerError(err), 500, undefined, auth.rateLimit);
   }
 }

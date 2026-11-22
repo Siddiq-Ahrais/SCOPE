@@ -1,12 +1,7 @@
 -- ============================================================================
 -- SCOPE — School Condition Observation and Prioritization Engine
--- Migration: 001_init_schema.sql (PRD v2.0)
---
--- NOTE (Security Handoff):
--- Row Level Security (RLS), Auth/RBAC policies, and Supabase Storage bucket
--- policies are intentionally NOT enabled in this migration.
--- TODO(argon): Enable RLS and configure table + storage security policies here
---              or in a subsequent security migration (e.g. 002_security_rls.sql).
+-- Migration: 001_init_schema.sql (PRD v2.0 Core DDL)
+-- Run 002_security_rls.sql next to enable Row Level Security (RLS) & Storage policies.
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -198,14 +193,25 @@ CREATE INDEX IF NOT EXISTS idx_status_history_report_created
   ON report_status_history (report_id, created_at ASC);
 
 -- ----------------------------------------------------------------------------
--- 6. Supabase Storage Buckets (Open buckets for MVP — policies left for Argon)
+-- 6. Supabase Storage Buckets (300 KB hard limit + image MIME whitelist)
 -- ----------------------------------------------------------------------------
-INSERT INTO storage.buckets (id, name, public)
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES
-  ('report-photos', 'report-photos', TRUE),
-  ('completion-photos', 'completion-photos', TRUE)
-ON CONFLICT (id) DO NOTHING;
-
--- TODO(argon): Add RLS policies on schools, priority_weights, priority_weight_history,
---              reports, report_status_history, and storage.objects for buckets
---              'report-photos' and 'completion-photos'.
+  (
+    'report-photos',
+    'report-photos',
+    TRUE,
+    307200,
+    ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']
+  ),
+  (
+    'completion-photos',
+    'completion-photos',
+    TRUE,
+    307200,
+    ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']
+  )
+ON CONFLICT (id) DO UPDATE SET
+  public = EXCLUDED.public,
+  file_size_limit = EXCLUDED.file_size_limit,
+  allowed_mime_types = EXCLUDED.allowed_mime_types;

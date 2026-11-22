@@ -7,8 +7,14 @@ import {
   normalizeReportRow,
 } from "@/lib/api-utils";
 import { computeAiOfficerAgreed, evaluateReportScoring } from "@/lib/scoring";
+import { authorizeRequest, sanitizeServerError } from "@/lib/security";
 import { getSupabaseServerClient } from "@/lib/supabase";
-import type { ReportStatus, ReportStatusHistoryEntry, School, VerificationTier } from "@/lib/types";
+import type {
+  ReportStatus,
+  ReportStatusHistoryEntry,
+  School,
+  VerificationTier,
+} from "@/lib/types";
 import { uuidSchema, verifyReportSchema } from "@/lib/validators";
 
 interface RouteContext {
@@ -16,26 +22,37 @@ interface RouteContext {
 }
 
 export async function PATCH(request: NextRequest, context: RouteContext) {
+  // PRD v2.0 Section 8.1: PATCH /api/reports/[id]/verify is restricted to Admin Dinas / Verifikator / Korwil 3T
+  const auth = authorizeRequest(request, {
+    allowedRoles: ["admin_dinas", "korwil_3t"],
+    defaultRole: "admin_dinas",
+    rateLimitTier: "mutation",
+    requireAdminTokenIfConfigured: true,
+  });
+  if (!auth.ok) return auth.response;
+
   try {
-    // TODO(argon): Enforce Admin Dinas / Verifikator / Korwil 3T role check here.
     const { id } = await context.params;
     const idCheck = uuidSchema.safeParse(id);
     if (!idCheck.success) {
-      return jsonError("Format report id tidak valid.", 400);
+      return jsonError("Format report id tidak valid.", 400, undefined, auth.rateLimit);
     }
 
     let rawBody: unknown;
     try {
       rawBody = await request.json();
     } catch {
-      return jsonError("Body JSON tidak valid.", 400);
+      return jsonError("Body JSON tidak valid.", 400, undefined, auth.rateLimit);
     }
 
     const parsed = verifyReportSchema.safeParse(rawBody);
     if (!parsed.success) {
-      return jsonError("Validasi payload verifikasi gagal.", 400, {
-        issues: parsed.error.flatten(),
-      });
+      return jsonError(
+        "Validasi payload verifikasi gagal.",
+        400,
+        { issues: parsed.error.flatten() },
+        auth.rateLimit
+      );
     }
 
     const supabase = getSupabaseServerClient();
@@ -46,10 +63,15 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       .maybeSingle();
 
     if (error) {
-      return jsonError(`Gagal memuat laporan: ${error.message}`, 500);
+      return jsonError(
+        `Gagal memuat laporan: ${error.message}`,
+        500,
+        undefined,
+        auth.rateLimit
+      );
     }
     if (!data) {
-      return jsonError("Laporan tidak ditemukan.", 404);
+      return jsonError("Laporan tidak ditemukan.", 404, undefined, auth.rateLimit);
     }
 
     const { schools: rawSchool, ...rawReport } = data as Record<string, unknown> & {
@@ -57,7 +79,12 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     };
     const school = Array.isArray(rawSchool) ? rawSchool[0] : rawSchool;
     if (!school) {
-      return jsonError("Profil sekolah terkait laporan tidak ditemukan.", 500);
+      return jsonError(
+        "Profil sekolah terkait laporan tidak ditemukan.",
+        500,
+        undefined,
+        auth.rateLimit
+      );
     }
 
     const report = normalizeReportRow(rawReport);
@@ -71,7 +98,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         {
           code: "AFFECTED_STUDENTS_EXCEEDS_TOTAL",
           school_student_count: school.student_count,
-        }
+        },
+        auth.rateLimit
       );
     }
 
@@ -128,12 +156,17 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       .single();
 
     if (updateError) {
-      return jsonError(`Gagal menyimpan verifikasi laporan: ${updateError.message}`, 500);
+      return jsonError(
+        `Gagal menyimpan verifikasi laporan: ${updateError.message}`,
+        500,
+        undefined,
+        auth.rateLimit
+      );
     }
 
     const changedByRole =
       body.changed_by_role ??
-      (verificationTier === "korwil_3t" ? "korwil_3t" : "admin_dinas");
+      (verificationTier === "korwil_3t" ? "korwil_3t" : auth.role);
 
     const verificationSummaryNote =
       body.officer_notes?.trim() ||
@@ -163,9 +196,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       }
     );
 
-    return jsonOk({ report: hydrated, weights });
+    return jsonOk({ report: hydrated, weights }, 200, auth.rateLimit);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Terjadi kesalahan server.";
-    return jsonError(message, 500);
+    return jsonError(sanitizeServerError(err), 500, undefined, auth.rateLimit);
   }
 }

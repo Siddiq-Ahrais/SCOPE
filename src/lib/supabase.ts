@@ -9,7 +9,8 @@ let cachedClient: SupabaseClient | null = null;
 
 /**
  * Returns server-side Supabase client configured with Service Role key.
- * TODO(argon): Review service-role usage once RLS policies and auth context are added.
+ * Direct client-side mutations are blocked by RLS (002_security_rls.sql); all
+ * writes pass through Next.js API Route Handlers with RBAC, Zod, and privacy checks.
  */
 export function getSupabaseServerClient(): SupabaseClient {
   if (cachedClient) {
