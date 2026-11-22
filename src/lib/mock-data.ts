@@ -3,7 +3,7 @@ import type {
   School,
   WeightHistoryEntry,
 } from "./types";
-import { DEFAULT_PRIORITY_WEIGHTS, recalculateReportScores } from "./scoring.ts";
+import { DEFAULT_PRIORITY_WEIGHTS, recalculateReportScores } from "./scoring";
 
 function svgDataUrl(svgBody: string): string {
   const full = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 700" width="1000" height="700">${svgBody}</svg>`;

@@ -1,7 +1,11 @@
 import type {
   DamageCategory,
+  DamageScope,
+  KpiSummary,
   PriorityWeights,
+  Report,
   ReportStatus,
+  School,
 } from "@/lib/types";
 
 export const DEFAULT_WEIGHTS: Readonly<
@@ -12,6 +16,60 @@ export const DEFAULT_WEIGHTS: Readonly<
   w_students: 0.15,
   w_waiting: 0.15,
 });
+
+export const DEFAULT_PRIORITY_WEIGHTS: PriorityWeights = {
+  id: 1,
+  w_damage: 0.35,
+  w_safety: 0.35,
+  w_students: 0.15,
+  w_waiting: 0.15,
+  updated_by: "Sistem Default (PRD v2.0)",
+  updated_at: "2026-11-01T00:00:00.000Z",
+};
+
+export const CATEGORY_LABELS: Record<DamageCategory, string> = {
+  atap: "Atap & Rangka Bangunan",
+  sanitasi: "Sanitasi & Air Bersih",
+  kelistrikan: "Instalasi Kelistrikan",
+};
+
+export const SCOPE_LABELS: Record<DamageScope, string> = {
+  ruang_tertentu: "Ruang Kelas / Ruangan Tertentu",
+  fasilitas_bersama: "Fasilitas Bersama (Toilet / Koridor / Panel)",
+  seluruh_sekolah: "Seluruh Area Sekolah",
+};
+
+export const STATUS_ORDER: ReportStatus[] = [
+  "submitted",
+  "verified",
+  "budgeted",
+  "in_progress",
+  "completed",
+];
+
+export const STATUS_LABELS: Record<ReportStatus, string> = {
+  submitted: "Terkirim",
+  verified: "Terverifikasi",
+  budgeted: "Dianggarkan",
+  in_progress: "Dalam Perbaikan",
+  completed: "Selesai",
+};
+
+export const K_SCALE_LABELS: Record<1 | 2 | 3 | 4 | 5, string> = {
+  1: "1 — Ringan (≤ 30%)",
+  2: "2 — Ringan–Sedang (Override Petugas)",
+  3: "3 — Sedang (> 30–45%)",
+  4: "4 — Sedang–Berat (Override Petugas)",
+  5: "5 — Berat (> 45%)",
+};
+
+export const B_SCALE_LABELS: Record<1 | 2 | 3 | 4 | 5, string> = {
+  1: "1 — Mengganggu kenyamanan, tanpa bahaya cedera",
+  2: "2 — Mengganggu KBM saat hujan/lembap",
+  3: "3 — Mengganggu kesehatan / fungsi dasar",
+  4: "4 — Risiko tinggi kecelakaan dalam waktu dekat",
+  5: "5 — Kritis mengancam jiwa (Fast-Track)",
+};
 
 export const WEIGHT_GUARDRAILS = Object.freeze({
   minDamage: 0.25,
@@ -84,6 +142,9 @@ export function validateWeights(
   return { valid: errors.length === 0, errors };
 }
 
+/** Alias used by Frontend components & tests. */
+export const validateWeightGuardrails = validateWeights;
+
 /**
  * Deterministic rubric mapping for D (Dampak Siswa Terdampak Langsung):
  * < 30 => 1 | 30-60 => 2 | 61-100 => 3 | 101-150 => 4 | > 150 => 5
@@ -133,6 +194,7 @@ export function mapWaitMonthsToScoreT(totalWaitingMonths: number): 1 | 2 | 3 | 4
 
 /**
  * Calculates Priority Score = (w1*K) + (w2*B) + (w3*D) + (w4*T), rounded to 2 decimals.
+ * Supports both Backend object parameter style and Frontend positional parameter style.
  */
 export function calculatePriorityScore(params: {
   k: number;
@@ -140,13 +202,41 @@ export function calculatePriorityScore(params: {
   d: number;
   t: number;
   weights?: Pick<PriorityWeights, "w_damage" | "w_safety" | "w_students" | "w_waiting">;
-}): number {
-  const weights = params.weights ?? DEFAULT_WEIGHTS;
+}): number;
+export function calculatePriorityScore(
+  k: number,
+  b: number,
+  d: number,
+  t: number,
+  weights?: Pick<PriorityWeights, "w_damage" | "w_safety" | "w_students" | "w_waiting">
+): number;
+export function calculatePriorityScore(
+  first:
+    | number
+    | {
+        k: number;
+        b: number;
+        d: number;
+        t: number;
+        weights?: Pick<PriorityWeights, "w_damage" | "w_safety" | "w_students" | "w_waiting">;
+      },
+  bArg?: number,
+  dArg?: number,
+  tArg?: number,
+  weightsArg?: Pick<PriorityWeights, "w_damage" | "w_safety" | "w_students" | "w_waiting">
+): number {
+  const k = typeof first === "number" ? first : first.k;
+  const b = typeof first === "number" ? (bArg ?? 1) : first.b;
+  const d = typeof first === "number" ? (dArg ?? 1) : first.d;
+  const t = typeof first === "number" ? (tArg ?? 1) : first.t;
+  const weights =
+    (typeof first === "number" ? weightsArg : first.weights) ?? DEFAULT_WEIGHTS;
+
   const raw =
-    weights.w_damage * params.k +
-    weights.w_safety * params.b +
-    weights.w_students * params.d +
-    weights.w_waiting * params.t;
+    weights.w_damage * k +
+    weights.w_safety * b +
+    weights.w_students * d +
+    weights.w_waiting * t;
   return Number(raw.toFixed(2));
 }
 
@@ -168,6 +258,9 @@ export function computeAiOfficerAgreed(
   }
   return Math.abs(finalK - aiRecommendedK) <= 1;
 }
+
+/** Alias used by Frontend components & tests. */
+export const isAiOfficerAgreed = computeAiOfficerAgreed;
 
 export function isOfficialRankedStatus(status: ReportStatus): boolean {
   return OFFICIAL_RANKED_STATUSES.has(status);
@@ -246,6 +339,42 @@ export function evaluateReportScoring(params: {
   };
 }
 
+/**
+ * Recalculates derived deterministic fields on a Frontend Report object.
+ */
+export function recalculateReportScores(
+  report: Report,
+  weights: Pick<PriorityWeights, "w_damage" | "w_safety" | "w_students" | "w_waiting">,
+  now: Date = new Date()
+): Report {
+  const scored = evaluateReportScoring({
+    status: report.status,
+    affected_students: report.affected_students,
+    existing_wait_months: report.existing_wait_months,
+    created_at: report.created_at,
+    final_k: report.final_k,
+    final_b: report.final_b,
+    ai_recommended_k: report.ai_recommended_k,
+    ai_recommended_b: report.ai_recommended_b,
+    weights,
+    now,
+  });
+
+  const aiOfficerAgreed =
+    report.final_k !== null
+      ? computeAiOfficerAgreed(report.final_k, report.ai_recommended_k)
+      : report.ai_officer_agreed;
+
+  return {
+    ...report,
+    score_d: scored.score_d,
+    score_t: scored.score_t,
+    priority_score: scored.priority_score,
+    is_safety_fast_track: scored.is_safety_fast_track,
+    ai_officer_agreed: aiOfficerAgreed,
+  };
+}
+
 export interface RankableReport {
   status: ReportStatus;
   is_safety_fast_track: boolean;
@@ -253,11 +382,25 @@ export interface RankableReport {
   priority_score: number;
   final_k: number | null;
   final_b: number | null;
+  ai_recommended_k?: number | null;
+  ai_recommended_b?: number | null;
   effective_k?: number;
   effective_b?: number;
   affected_students: number;
-  total_waiting_months: number;
+  existing_wait_months?: number;
+  total_waiting_months?: number;
   created_at: string;
+}
+
+function resolveWaitingMonths(report: RankableReport, now: Date): number {
+  if (typeof report.total_waiting_months === "number") {
+    return report.total_waiting_months;
+  }
+  return calculateTotalWaitingMonths(
+    report.existing_wait_months ?? 0,
+    report.created_at,
+    now
+  );
 }
 
 /**
@@ -271,7 +414,8 @@ export interface RankableReport {
  */
 export function compareOfficialRankedReports(
   a: RankableReport,
-  b: RankableReport
+  b: RankableReport,
+  now: Date = new Date()
 ): number {
   if (a.is_safety_fast_track !== b.is_safety_fast_track) {
     return a.is_safety_fast_track ? -1 : 1;
@@ -279,22 +423,41 @@ export function compareOfficialRankedReports(
   if (b.priority_score !== a.priority_score) {
     return b.priority_score - a.priority_score;
   }
-  const aK = a.final_k ?? a.effective_k ?? 1;
-  const bK = b.final_k ?? b.effective_k ?? 1;
+  const aK = a.final_k ?? a.effective_k ?? a.ai_recommended_k ?? 1;
+  const bK = b.final_k ?? b.effective_k ?? b.ai_recommended_k ?? 1;
   if (bK !== aK) {
     return bK - aK;
   }
   if (b.affected_students !== a.affected_students) {
     return b.affected_students - a.affected_students;
   }
-  if (b.total_waiting_months !== a.total_waiting_months) {
-    return b.total_waiting_months - a.total_waiting_months;
+  const waitA = resolveWaitingMonths(a, now);
+  const waitB = resolveWaitingMonths(b, now);
+  if (waitB !== waitA) {
+    return waitB - waitA;
   }
   return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
 }
 
-export function sortOfficialRankedReports<T extends RankableReport>(reports: T[]): T[] {
-  return [...reports].sort(compareOfficialRankedReports);
+export function sortOfficialRankedReports<T extends RankableReport>(
+  reports: T[],
+  now: Date = new Date()
+): T[] {
+  return [...reports].sort((a, b) => compareOfficialRankedReports(a, b, now));
+}
+
+/**
+ * Filters to verified/budgeted/in_progress/completed reports only and ranks them
+ * officially (used by Frontend Public & Dashboard views).
+ */
+export function sortVerifiedReports<T extends RankableReport>(
+  reports: T[],
+  now: Date = new Date()
+): T[] {
+  return sortOfficialRankedReports(
+    reports.filter((r) => isOfficialRankedStatus(r.status)),
+    now
+  );
 }
 
 /**
@@ -305,37 +468,48 @@ export function sortOfficialRankedReports<T extends RankableReport>(reports: T[]
  */
 export function compareInternalTriageReports(
   a: RankableReport,
-  b: RankableReport
+  b: RankableReport,
+  now: Date = new Date()
 ): number {
-  const aTier = a.is_safety_fast_track ? 2 : a.is_suspected_emergency ? 1 : 0;
-  const bTier = b.is_safety_fast_track ? 2 : b.is_suspected_emergency ? 1 : 0;
+  const aSuspected =
+    a.is_suspected_emergency ?? isSuspectedEmergency(a.status, a.ai_recommended_b);
+  const bSuspected =
+    b.is_suspected_emergency ?? isSuspectedEmergency(b.status, b.ai_recommended_b);
+
+  const aTier = a.is_safety_fast_track ? 2 : aSuspected ? 1 : 0;
+  const bTier = b.is_safety_fast_track ? 2 : bSuspected ? 1 : 0;
   if (bTier !== aTier) {
     return bTier - aTier;
   }
   if (b.priority_score !== a.priority_score) {
     return b.priority_score - a.priority_score;
   }
-  const aB = a.effective_b ?? a.final_b ?? 1;
-  const bB = b.effective_b ?? b.final_b ?? 1;
+  const aB = a.effective_b ?? a.final_b ?? a.ai_recommended_b ?? 1;
+  const bB = b.effective_b ?? b.final_b ?? b.ai_recommended_b ?? 1;
   if (bB !== aB) {
     return bB - aB;
   }
-  const aK = a.effective_k ?? a.final_k ?? 1;
-  const bK = b.effective_k ?? b.final_k ?? 1;
+  const aK = a.effective_k ?? a.final_k ?? a.ai_recommended_k ?? 1;
+  const bK = b.effective_k ?? b.final_k ?? b.ai_recommended_k ?? 1;
   if (bK !== aK) {
     return bK - aK;
   }
   if (b.affected_students !== a.affected_students) {
     return b.affected_students - a.affected_students;
   }
-  if (b.total_waiting_months !== a.total_waiting_months) {
-    return b.total_waiting_months - a.total_waiting_months;
+  const waitA = resolveWaitingMonths(a, now);
+  const waitB = resolveWaitingMonths(b, now);
+  if (waitB !== waitA) {
+    return waitB - waitA;
   }
   return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
 }
 
-export function sortInternalTriageReports<T extends RankableReport>(reports: T[]): T[] {
-  return [...reports].sort(compareInternalTriageReports);
+export function sortInternalTriageReports<T extends RankableReport>(
+  reports: T[],
+  now: Date = new Date()
+): T[] {
+  return [...reports].sort((a, b) => compareInternalTriageReports(a, b, now));
 }
 
 /**
@@ -343,7 +517,10 @@ export function sortInternalTriageReports<T extends RankableReport>(reports: T[]
  * - verified_ranked: official ranked reports (verified, budgeted, in_progress, completed)
  * - pending_verification: submitted reports shown transparently WITHOUT official rank
  */
-export function partitionPublicReports<T extends RankableReport>(reports: T[]): {
+export function partitionPublicReports<T extends RankableReport>(
+  reports: T[],
+  now: Date = new Date()
+): {
   verified_ranked: T[];
   pending_verification: T[];
 } {
@@ -359,14 +536,14 @@ export function partitionPublicReports<T extends RankableReport>(reports: T[]): 
   }
 
   return {
-    verified_ranked: sortOfficialRankedReports(verified),
+    verified_ranked: sortOfficialRankedReports(verified, now),
     pending_verification: pending.sort(
       (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
     ),
   };
 }
 
-const CATEGORY_LABELS: Record<DamageCategory, string> = {
+const CATEGORY_SHORT_LABELS: Record<DamageCategory, string> = {
   atap: "atap",
   sanitasi: "sanitasi",
   kelistrikan: "instalasi kelistrikan",
@@ -406,11 +583,13 @@ export function buildRankExplainability(params: {
   effective_b: number;
   affected_students: number;
   total_waiting_months: number;
+  school_name?: string;
 }): string {
   const scoreFormatted = formatIndonesianDecimal(params.priority_score);
-  const categoryText = CATEGORY_LABELS[params.category];
+  const categoryText = CATEGORY_SHORT_LABELS[params.category];
   const kText = DAMAGE_K_LABELS[params.effective_k] ?? "ringan";
   const bText = SAFETY_B_LABELS[params.effective_b] ?? "risiko keselamatan minimal";
+  const schoolSuffix = params.school_name ? ` pada ${params.school_name}` : "";
   const waitText =
     params.total_waiting_months > 0
       ? `telah menunggu ${params.total_waiting_months} bulan`
@@ -420,11 +599,117 @@ export function buildRankExplainability(params: {
     const emergencySuffix = params.is_suspected_emergency
       ? " — Dugaan Darurat (Prioritas Survei)"
       : "";
-    return `Menunggu Verifikasi (Estimasi Awal ${scoreFormatted}/5,00${emergencySuffix}): Indikasi kerusakan ${categoryText} ${kText} dengan ${bText}, berdampak pada ${params.affected_students} siswa, ${waitText}.`;
+    return `Menunggu Verifikasi (Estimasi Awal ${scoreFormatted}/5,00${emergencySuffix}): Indikasi kerusakan ${categoryText} ${kText}${schoolSuffix} dengan ${bText}, berdampak pada ${params.affected_students} siswa, ${waitText}.`;
   }
 
   const rankPrefix = params.rank !== null ? `Peringkat #${params.rank}` : "Terverifikasi";
   const fastTrackSuffix = params.is_safety_fast_track ? " — Darurat Keselamatan" : "";
 
-  return `${rankPrefix} (Skor ${scoreFormatted}/5,00${fastTrackSuffix}): Kerusakan ${categoryText} ${kText} dengan ${bText}, berdampak pada ${params.affected_students} siswa, ${waitText}.`;
+  return `${rankPrefix} (Skor ${scoreFormatted}/5,00${fastTrackSuffix}): Kerusakan ${categoryText} ${kText}${schoolSuffix} dengan ${bText}, berdampak pada ${params.affected_students} siswa, ${waitText}.`;
+}
+
+/**
+ * Frontend helper wrapper for Rank Explainability Cards.
+ */
+export function generateRankExplainability(
+  report: Report,
+  school: School | undefined,
+  rank: number | null,
+  now: Date = new Date()
+): string {
+  const effectiveK = report.final_k ?? report.ai_recommended_k ?? 1;
+  const effectiveB = report.final_b ?? report.ai_recommended_b ?? 1;
+  const totalWait = calculateTotalWaitingMonths(
+    report.existing_wait_months,
+    report.created_at,
+    now
+  );
+
+  return buildRankExplainability({
+    rank,
+    status: report.status,
+    priority_score: report.priority_score,
+    is_safety_fast_track: report.is_safety_fast_track,
+    is_suspected_emergency: isSuspectedEmergency(
+      report.status,
+      report.ai_recommended_b
+    ),
+    category: report.category,
+    effective_k: effectiveK,
+    effective_b: effectiveB,
+    affected_students: report.affected_students,
+    total_waiting_months: totalWait,
+    school_name: school?.name,
+  });
+}
+
+/**
+ * Deterministic client-side KPI aggregation mirroring GET /api/kpi (PRD v2.0 Section 1.5).
+ */
+export function computeKpiSummary(
+  reports: Report[],
+  schools: School[]
+): KpiSummary {
+  const schoolMap = new Map(schools.map((s) => [s.id, s]));
+
+  const verifiedWithTimestamps = reports.filter(
+    (r) => r.verified_at !== null && r.status !== "submitted"
+  );
+
+  const calcHours = (r: Report): number => {
+    if (!r.verified_at) return 0;
+    const diff =
+      new Date(r.verified_at).getTime() - new Date(r.created_at).getTime();
+    return Math.max(0, diff / (1000 * 60 * 60));
+  };
+
+  const avgHours = (items: Report[]): number | null => {
+    if (items.length === 0) return null;
+    const total = items.reduce((acc, item) => acc + calcHours(item), 0);
+    return Math.round((total / items.length) * 10) / 10;
+  };
+
+  const normalVerified = verifiedWithTimestamps.filter(
+    (r) => !schoolMap.get(r.school_id)?.is_remote_3t
+  );
+  const remoteVerified = verifiedWithTimestamps.filter(
+    (r) => schoolMap.get(r.school_id)?.is_remote_3t === true
+  );
+
+  const verifiedWithAi = reports.filter(
+    (r) => r.status !== "submitted" && r.ai_officer_agreed !== null
+  );
+  const aiAgreedCount = verifiedWithAi.filter(
+    (r) => r.ai_officer_agreed === true
+  ).length;
+
+  const completeReports = reports.filter((r) => {
+    const hasWide = r.photos_json.some((p) => p.shot_type === "wide_shot");
+    const hasMinFields =
+      r.description.trim().length >= 15 &&
+      r.affected_students >= 1 &&
+      r.photos_json.length >= 1 &&
+      Boolean(r.privacy_attested_at);
+    const hasCoords = r.reported_lat !== null && r.reported_lng !== null;
+    return hasWide && hasMinFields && hasCoords;
+  });
+
+  return {
+    avg_lead_time_hours: avgHours(verifiedWithTimestamps),
+    avg_lead_time_normal_hours: avgHours(normalVerified),
+    avg_lead_time_3t_hours: avgHours(remoteVerified),
+    ai_officer_agreement_rate:
+      verifiedWithAi.length > 0
+        ? Math.round((aiAgreedCount / verifiedWithAi.length) * 100)
+        : null,
+    ai_agreed_count: aiAgreedCount,
+    verified_with_ai_count: verifiedWithAi.length,
+    completeness_rate:
+      reports.length > 0
+        ? Math.round((completeReports.length / reports.length) * 100)
+        : 100,
+    total_reports: reports.length,
+    verified_count: reports.filter((r) => r.status !== "submitted").length,
+    fast_track_count: reports.filter((r) => r.is_safety_fast_track).length,
+  };
 }

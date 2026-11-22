@@ -89,7 +89,7 @@ export function VerificationDrawer({
 
   if (!report) return null;
 
-  const handleSaveVerification = (e: React.FormEvent) => {
+  const handleSaveVerification = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setSuccessMsg(null);
@@ -101,7 +101,7 @@ export function VerificationDrawer({
       return;
     }
 
-    const res = verifyReport(report.id, {
+    const res = await verifyReport(report.id, {
       final_k: finalK,
       final_b: finalB,
       affected_students: affectedStudents,
@@ -148,10 +148,10 @@ export function VerificationDrawer({
     }
   };
 
-  const handleTransitionStatus = (nextStatus: ReportStatus) => {
+  const handleTransitionStatus = async (nextStatus: ReportStatus) => {
     setErrorMsg(null);
     setSuccessMsg(null);
-    const res = transitionReportStatus(report.id, {
+    const res = await transitionReportStatus(report.id, {
       to_status: nextStatus,
       note: statusNote,
       completion_photos: completionPhotos,

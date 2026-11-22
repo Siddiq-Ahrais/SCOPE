@@ -98,10 +98,10 @@ export default function DinasPage() {
     setSchoolFeedback(null);
   };
 
-  const handleSaveSchool = (e: React.FormEvent) => {
+  const handleSaveSchool = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingSchool) return;
-    const res = updateSchool(editingSchool.id, {
+    const res = await updateSchool(editingSchool.id, {
       student_count: editStudentCount,
       latitude: editLat,
       longitude: editLng,
@@ -112,6 +112,8 @@ export default function DinasPage() {
         `Profil ${editingSchool.name} diperbarui (${editStudentCount} siswa).`
       );
       setEditingSchool(null);
+    } else {
+      setSchoolFeedback(res.error);
     }
   };
 

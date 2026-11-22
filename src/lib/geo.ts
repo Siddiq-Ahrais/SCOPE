@@ -1,4 +1,5 @@
 export const LOCATION_RADIUS_METERS = 500;
+export const SCHOOL_RADIUS_THRESHOLD_METERS = LOCATION_RADIUS_METERS;
 const EARTH_RADIUS_METERS = 6_371_000;
 
 function toRadians(degrees: number): number {
@@ -29,11 +30,24 @@ export function calculateHaversineDistanceMeters(
   return Math.round(EARTH_RADIUS_METERS * c);
 }
 
+/** Alias used by Frontend components & tests. */
+export const calculateHaversineMeters = calculateHaversineDistanceMeters;
+
+export function formatDistance(meters: number | null): string {
+  if (meters === null || !Number.isFinite(meters)) return "Tidak tersedia";
+  if (meters < 1000) return `${Math.round(meters)} m`;
+  return `${(meters / 1000).toFixed(2).replace(".", ",")} km`;
+}
+
 export interface LocationProximityResult {
   distance_from_school_m: number | null;
   location_verified: boolean;
   needs_field_verification: boolean;
   location_label: string;
+}
+
+export interface ProximityEvaluation extends LocationProximityResult {
+  status_label: string;
 }
 
 /**
@@ -48,7 +62,7 @@ export function evaluateLocationProximity(
   reportedLng: number | null | undefined,
   schoolLat: number,
   schoolLng: number
-): LocationProximityResult {
+): ProximityEvaluation {
   const hasCoordinates =
     typeof reportedLat === "number" &&
     Number.isFinite(reportedLat) &&
@@ -56,11 +70,13 @@ export function evaluateLocationProximity(
     Number.isFinite(reportedLng);
 
   if (!hasCoordinates) {
+    const label = "GPS Tidak Tersedia — Perlu Konfirmasi Lapangan/Korwil";
     return {
       distance_from_school_m: null,
       location_verified: false,
       needs_field_verification: true,
-      location_label: "GPS Tidak Tersedia — Perlu Konfirmasi Lapangan/Korwil",
+      location_label: label,
+      status_label: label,
     };
   }
 
@@ -72,21 +88,28 @@ export function evaluateLocationProximity(
   );
 
   if (distance <= LOCATION_RADIUS_METERS) {
+    const label = "Lokasi dalam Radius Sekolah";
     return {
       distance_from_school_m: distance,
       location_verified: true,
       needs_field_verification: false,
-      location_label: "Lokasi dalam Radius Sekolah",
+      location_label: label,
+      status_label: `${label} (${formatDistance(distance)})`,
     };
   }
 
   const formattedDistance =
     distance >= 1000 ? `${(distance / 1000).toFixed(2)} km` : `${distance} m`;
+  const label = `Di Luar Radius 500 m (${formattedDistance}) — Perlu Konfirmasi Lapangan/Korwil`;
 
   return {
     distance_from_school_m: distance,
     location_verified: false,
     needs_field_verification: true,
-    location_label: `Di Luar Radius 500 m (${formattedDistance}) — Perlu Konfirmasi Lapangan/Korwil`,
+    location_label: label,
+    status_label: label,
   };
 }
+
+/** Alias used by Frontend components & tests. */
+export const evaluateSchoolProximity = evaluateLocationProximity;

@@ -172,29 +172,38 @@ export function ReportForm() {
     setShowAttestationModal(true);
   };
 
-  const handleConfirmFinalSubmit = () => {
-    if (!selectedSchool || !attestDataTruth || !attestPrivacySafe) return;
+  const [submitting, setSubmitting] = useState(false);
 
-    const result = submitReport({
-      school_id: selectedSchool.id,
-      category,
-      damage_scope: damageScope,
-      description,
-      affected_students: affectedStudents,
-      existing_wait_months: existingWaitMonths,
-      photos,
-      reported_lat: lat,
-      reported_lng: lng,
-    });
-
-    setShowAttestationModal(false);
-
-    if (!result.ok) {
-      setFormErrors([result.error]);
+  const handleConfirmFinalSubmit = async () => {
+    if (!selectedSchool || !attestDataTruth || !attestPrivacySafe || submitting) {
       return;
     }
 
-    setSubmittedResult(result.report);
+    setSubmitting(true);
+    try {
+      const result = await submitReport({
+        school_id: selectedSchool.id,
+        category,
+        damage_scope: damageScope,
+        description,
+        affected_students: affectedStudents,
+        existing_wait_months: existingWaitMonths,
+        photos,
+        reported_lat: lat,
+        reported_lng: lng,
+      });
+
+      setShowAttestationModal(false);
+
+      if (!result.ok) {
+        setFormErrors([result.error]);
+        return;
+      }
+
+      setSubmittedResult(result.report);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const resetForNewReport = () => {
@@ -608,11 +617,13 @@ export function ReportForm() {
               </button>
               <button
                 type="button"
-                disabled={!attestDataTruth || !attestPrivacySafe}
+                disabled={!attestDataTruth || !attestPrivacySafe || submitting}
                 onClick={handleConfirmFinalSubmit}
                 className="rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-300"
               >
-                Konfirmasi &amp; Kirim Laporan
+                {submitting
+                  ? "Mengirim & Triase AI..."
+                  : "Konfirmasi & Kirim Laporan"}
               </button>
             </div>
           </div>

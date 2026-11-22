@@ -332,3 +332,68 @@ export const reportsFilterQuerySchema = z.object({
     .transform((v) => v === "true")
     .optional(),
 });
+
+// ---------------------------------------------------------------------------
+// Frontend Form Schemas (shared with ReportForm, VerificationDrawer, Dinas UI)
+// ---------------------------------------------------------------------------
+
+export const reportPhotoSchema = z.object({
+  index: z.number().int().min(0).max(4),
+  url: z.string().min(1),
+  size_kb: z.number().int().min(1).max(300),
+  shot_type: photoShotTypeSchema,
+  original_size_kb: z.number().int().positive().optional(),
+  has_blur_applied: z.boolean().optional(),
+});
+
+export const createReportSchema = z.object({
+  school_id: z.string().min(1, "Pilih sekolah dari direktori."),
+  category: damageCategorySchema,
+  damage_scope: damageScopeSchema,
+  description: z
+    .string()
+    .trim()
+    .min(15, "Deskripsi kondisi minimal 15 karakter agar jelas untuk tim verifikasi."),
+  affected_students: z
+    .number()
+    .int()
+    .min(1, "Jumlah siswa terdampak langsung minimal 1 siswa."),
+  existing_wait_months: z
+    .number()
+    .int()
+    .min(0, "Lama tunggu tidak boleh negatif.")
+    .max(240, "Lama tunggu maksimal 240 bulan."),
+  photos: z
+    .array(reportPhotoSchema)
+    .min(1, "Minimal unggah 1 foto bukti kerusakan (Foto #1 Wide Shot).")
+    .max(5, "Maksimal 5 foto per laporan."),
+  privacy_attested: z.literal(true, {
+    errorMap: () => ({
+      message:
+        "Pelapor wajib mencentang pernyataan keabsahan data dan privasi wajah siswa.",
+    }),
+  }),
+  reported_lat: z.number().min(-90).max(90).nullable(),
+  reported_lng: z.number().min(-180).max(180).nullable(),
+});
+
+export const updateSchoolSchema = z.object({
+  student_count: z.number().int().min(1).max(5000),
+  latitude: z.number().min(-11).max(6),
+  longitude: z.number().min(95).max(141),
+  is_remote_3t: z.boolean(),
+});
+
+export const statusTransitionSchema = z.object({
+  to_status: reportStatusSchema,
+  note: z.string().trim().max(500).optional(),
+  completion_photos: z
+    .array(
+      z.object({
+        index: z.number().int().min(0).max(4),
+        url: z.string().min(1),
+        size_kb: z.number().int().min(1).max(300),
+      })
+    )
+    .optional(),
+});

@@ -1,3 +1,4 @@
+export type RoleType = "kepala_sekolah" | "admin_dinas" | "publik";
 export type DamageCategory = "atap" | "sanitasi" | "kelistrikan";
 export type DamageScope = "ruang_tertentu" | "fasilitas_bersama" | "seluruh_sekolah";
 export type ReportStatus = "submitted" | "verified" | "budgeted" | "in_progress" | "completed";
@@ -6,6 +7,7 @@ export type StudentCountSource = "referensi_publik" | "input_manual";
 export type AiStatus = "completed" | "fallback_manual";
 export type SeverityLabel = "Ringan" | "Sedang" | "Berat";
 export type PhotoShotType = "wide_shot" | "damage_detail";
+export type ShotType = PhotoShotType;
 
 export interface School {
   id: string;
@@ -43,11 +45,15 @@ export interface PriorityWeightHistoryEntry {
   created_at: string;
 }
 
+export type WeightHistoryEntry = PriorityWeightHistoryEntry;
+
 export interface ReportPhoto {
   index: number;
   url: string;
   size_kb: number;
   shot_type: PhotoShotType;
+  original_size_kb?: number;
+  has_blur_applied?: boolean;
 }
 
 export interface CompletionPhoto {
@@ -59,7 +65,9 @@ export interface CompletionPhoto {
 export interface DamageDetection {
   photo_index: number;
   label: string;
+  /** Normalized [ymin, xmin, ymax, xmax] in 0..1000 grid */
   box_2d: [number, number, number, number];
+  /** Normalized [y, x] center point in 0..1000 grid */
   point_2d: [number, number];
   severity_point: 1 | 2 | 3 | 4 | 5;
   hazard_note: string;
@@ -79,6 +87,8 @@ export interface ReportStatusHistoryEntry {
   note: string | null;
   created_at: string;
 }
+
+export type StatusHistoryEntry = ReportStatusHistoryEntry;
 
 export interface ReportRecord {
   id: string;
@@ -121,6 +131,28 @@ export interface ReportRecord {
   created_at: string;
   verified_at: string | null;
   updated_at: string;
+}
+
+/**
+ * UI-oriented Report view model used by Frontend components & ScopeProvider.
+ * Mirrors ReportRecord with boolean[] checklist flags and embedded status_history.
+ */
+export interface Report extends Omit<ReportRecord, "checklist_progress_json"> {
+  checklist_progress_json: boolean[];
+  status_history: StatusHistoryEntry[];
+}
+
+export interface KpiSummary {
+  avg_lead_time_hours: number | null;
+  avg_lead_time_normal_hours: number | null;
+  avg_lead_time_3t_hours: number | null;
+  ai_officer_agreement_rate: number | null;
+  ai_agreed_count: number;
+  verified_with_ai_count: number;
+  completeness_rate: number;
+  total_reports: number;
+  verified_count: number;
+  fast_track_count: number;
 }
 
 export interface ReportWithSchool extends ReportRecord {

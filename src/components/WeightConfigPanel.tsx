@@ -34,18 +34,20 @@ export function WeightConfigPanel() {
   const validation = validateWeightGuardrails(draftWeights);
   const totalPct = dPct + bPct + sPct + tPct;
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = updateWeights(draftWeights, reason);
+    const res = await updateWeights(draftWeights, reason);
     if (res.ok) {
       setReason("");
       setFeedback("Bobot prioritas diperbarui & seluruh peringkat dihitung ulang.");
       setTimeout(() => setFeedback(null), 4000);
+    } else if (res.errors.length > 0) {
+      setFeedback(res.errors[0]);
     }
   };
 
-  const handleReset = () => {
-    resetWeightsToDefault();
+  const handleReset = async () => {
+    await resetWeightsToDefault();
     setFeedback("Bobot dikembalikan ke standar default (35 / 35 / 15 / 15).");
     setTimeout(() => setFeedback(null), 4000);
   };

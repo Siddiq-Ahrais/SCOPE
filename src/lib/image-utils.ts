@@ -99,3 +99,39 @@ export async function compressSourceToTargetKb(
 
   return { dataUrl: bestUrl, sizeKb: bestKb, originalSizeKb };
 }
+
+/**
+ * Converts a browser data URL (JPEG/PNG/WebP or SVG sample preview) into a binary File
+ * with valid image magic bytes for POST /api/reports & PATCH /api/reports/[id]/status.
+ */
+export async function dataUrlToUploadFile(
+  dataUrl: string,
+  filenameBase = "photo"
+): Promise<File> {
+  // Rasterize SVG data URLs (e.g., demo sample generator) to real JPEG so
+  // server-side magic-bytes validation & Gemini Vision accept them cleanly.
+  if (dataUrl.startsWith("data:image/svg+xml")) {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Gagal merender gambar sampel."));
+      el.src = dataUrl;
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth || 960;
+    canvas.height = img.naturalHeight || 640;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Context 2D canvas tidak tersedia.");
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const jpegUrl = canvas.toDataURL("image/jpeg", 0.8);
+    return dataUrlToUploadFile(jpegUrl, filenameBase);
+  }
+
+  const res = await fetch(dataUrl);
+  const blob = await res.blob();
+  const mime =
+    blob.type && blob.type.startsWith("image/") ? blob.type : "image/jpeg";
+  const ext =
+    mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : "jpg";
+  return new File([blob], `${filenameBase}.${ext}`, { type: mime });
+}
