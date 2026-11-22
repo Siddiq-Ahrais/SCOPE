@@ -3,7 +3,7 @@
 > **SCOPE: School Condition Observation and Prioritization Engine**  
 > **Tim:** H50C7NOV (Ahmad Raisul Siddiq, Theodore Christiano Devinto Murti, M. Dio Agustian)  
 > **Kompetisi:** STACK 2026 (GDG ITB) — Kasus 2: Penguatan Komunitas dan Layanan Sehari-hari  
-> **Versi Dokumen:** v1.2 (Pemisahan Tegas AI vs. Kode Deterministik + Guardrail Anti-Bias Ukuran Sekolah)  
+> **Versi Dokumen:** v2.0 (Revisi Aktual Pra-Koding: Multi-Foto 5 Shot, Privasi 3 Lapis, Anti-Kecurangan, Verifikasi Berjenjang 3T & Audit Tata Kelola)  
 > **Target Biaya Infrastruktur:** **Rp 0 / $0 per bulan** (Free Tier, tanpa kartu kredit)  
 > **Target Deployment:** **Vercel** (Rekomendasi Utama) atau **Firebase Hosting** (Alternatif Hybrid)
 
@@ -15,177 +15,192 @@
 Pelaporan kerusakan sarana dan prasarana (sarpras) SD negeri di Indonesia masih bergantung pada surat fisik/spreadsheet ad-hoc di luar siklus sinkronisasi semesteran Dapodik. Data BPS (2025) menunjukkan **10,81% ruang kelas SD mengalami rusak berat** dan hanya **39,68% berkondisi baik**, sementara kebutuhan revitalisasi nasional (~190.000 sekolah hingga 2028) jauh melampaui kuota tahunan (71.744 sekolah pada 2026; rata-rata daerah seperti Cianjur ~100–200 ruang kelas/tahun).
 
 ### 1.2 Posisi Strategis Produk
-SCOPE dibangun sebagai **sistem pelengkap (complementary layer) tingkat kabupaten/kota** bagi Dapodik—**bukan pengganti Dapodik**—untuk menutup tiga celah operasional:
-1. **Respons *On-Demand* di Luar Cut-Off Semesteran:** Pelaporan kerusakan mendadak kapan saja melalui peramban seluler + jalur cepat keselamatan (*Safety Fast-Track*).
-2. **Triase Visual Awal & Penandaan Titik Kerusakan Berbantuan AI (*Decision Support Only*):** Membantu operator/kepala sekolah dan verifikator dinas melalui deteksi visual + penandaan titik/kotak area kerusakan (*visual pointing & bounding box*), pemberian poin keparahan mengacu Permen PUPR No. 22/PRT/M/2018, serta 2–3 daftar periksa inspeksi lapangan berbasis **Google Gemini 3.8 Flash / Gemini 3.5 Flash-Lite** (migrasi resmi dari Gemini 2.5 Flash yang dideprekasi mulai 1 Desember 2026).
-3. **Transparansi Peringkat & Siklus Perbaikan Publik:** Rubrik prioritas terbuka skala 1,00–5,00, kartu penjelasan bahasa lugas, dan pelacakan publik 5 status.
+SCOPE dibangun sebagai **sistem pelengkap (*complementary layer*) tingkat kabupaten/kota** bagi Dapodik—**bukan pengganti Dapodik**—untuk menutup tiga celah operasional:
+1. **Respons *On-Demand* di Luar Cut-Off Semesteran:** Pelaporan kerusakan mendadak kapan saja melalui peramban seluler + jalur cepat keselamatan (*Safety Fast-Track*) serta mekanisme **Verifikasi Berjenjang 2 Lapis** untuk sekolah daerah 3T.
+2. **Triase Visual Awal & Penandaan Titik Kerusakan Berbantuan AI (*Decision Support Only*):** Membantu pelapor dan verifikator melalui analisis **multi-foto (hingga 5 foto)** dalam 1 panggilan AI, penandaan titik/kotak area kerusakan (*visual pointing & bounding box* per indeks foto), indikasi awal keparahan visual yang dipetakan ke kosakata **Permen PUPR No. 22/PRT/M/2018**, serta 2–3 daftar periksa inspeksi lapangan.
+3. **Transparansi Peringkat & *Social Auditing* Publik:** Rubrik prioritas terbuka skala 1,00–5,00, foto kerusakan terbuka untuk kontrol sosial masyarakat (dengan 3 lapis kendali privasi wajah), kartu penjelasan bahasa lugas, dan pelacakan publik 5 status.
 
-### 1.3 Batasan Ruang Lingkup Versi 1 (In-Scope vs. Out-of-Scope)
+### 1.3 Catatan Migrasi Model AI terhadap Proposal Semifinal
+> **Catatan Penyelarasan Proposal:** Proposal Semifinal STACK 2026 masih mencantumkan `gemini-2.5-flash`. Karena Google memberlakukan **deprekasi dan pengalihan otomatis (*rerouting*) `gemini-2.5-flash` mulai 1 Desember 2026** (serta pembatasan `gemini-2.5-flash-lite` untuk proyek baru), implementasi SCOPE dimigrasikan ke keluarga **Gemini 3.x** melalui konfigurasi terpusat berbasis *environment variable* (`GEMINI_PRIMARY_MODEL` & `GEMINI_FALLBACK_MODEL`). Sebelum penulisan kode integrasi AI di Fase 2, tim **wajib memverifikasi ID model aktif yang stabil di akun Google AI Studio tim** agar 100% seragam antara PRD, kode, dan presentasi Hari Final.
+
+### 1.4 Batasan Ruang Lingkup Versi 1 (*In-Scope* vs. *Out-of-Scope*)
 
 | Kategori | Cakupan V1 (Hackathon & Pilot 1 Kabupaten/Kota) | Di Luar Cakupan V1 (Fase Pasca-Kompetisi) |
 | :--- | :--- | :--- |
-| **Wilayah & Jenjang** | 1 kabupaten/kota percontohan (ilustrasi: Cianjur/Pandeglang), khusus **SD Negeri** (seed 6–8 profil SD nyata dari data publik Kemendikdasmen). | Skala nasional / SMP–SMA / sekolah swasta. |
+| **Wilayah & Jenjang** | 1 kabupaten/kota percontohan (ilustrasi: Cianjur/Pandeglang), khusus **SD Negeri** (seed 6–8 profil SD nyata dari `referensi.data.kemdikbud.go.id`, termasuk 1–2 sekolah bertanda `is_remote_3t = true`). | Skala nasional / SMP–SMA / sekolah swasta. |
 | **Kategori Kerusakan** | 3 kategori kritis berdampak tinggi: **Atap**, **Sanitasi**, **Instalasi Kelistrikan**. | Mebelair, pagar, lapangan, pengecatan ringan. |
+| **Bukti Visual** | **Multi-foto hingga 5 foto per laporan** (komposisi wajib: Foto #1 *wide shot* bangunan/papan nama sekolah + Foto #2–#5 detail kerusakan), tampil terbuka di publik dengan 3 lapis kendali privasi wajah. | Video panjang beresolusi tinggi / inspeksi drone 3D. |
 | **Autentikasi & Peran** | **1-Click Role Switcher** (Kepala Sekolah, Admin Dinas/Verifikator, Publik) dalam 1 aplikasi web untuk kemudahan demonstrasi. | Integrasi SSO Dapodik / login akun resmi berbasis NIP/NPSN. |
-| **Integrasi Dapodik** | Menggunakan data referensi publik Kemendikdasmen + input/override manual jumlah siswa. | Sinkronisasi API dua arah langsung ke server Dapodik pusat. |
-| **Siklus Status** | 5 status ditampilkan pada linimasa publik; **3 transisi inti interaktif** pada demo (`Terkirim → Terverifikasi → Dalam Perbaikan`), opsi transisi penuh tersedia bagi admin. | Modul e-Budgeting / pengadaan tender kontraktor daerah. |
-| **AI Pipeline** | Multimodal *zero-shot/few-shot* via **Gemini 3.8 Flash** (utama) + **Gemini 3.5 Flash-Lite** (fallback cepat) dengan *Structured JSON Output* + *2D Visual Pointing/Bounding Box*. | Pelatihan/fine-tuning model *custom computer vision* (YOLO/Mask R-CNN) mandiri. |
+| **Integrasi Dapodik** | Data referensi publik Kemendikdasmen + hak pemutakhiran manual `student_count` **khusus Admin Dinas**. | Sinkronisasi API dua arah langsung ke server Dapodik pusat. |
+| **Siklus Status** | 5 status ditampilkan pada linimasa publik; **3 transisi inti interaktif** pada demo (`Terkirim → Terverifikasi → Dalam Perbaikan`), opsi transisi penuh (`Dianggarkan`, `Selesai` + foto pasca-perbaikan) tersedia bagi admin. | Modul e-Budgeting / pengadaan tender kontraktor daerah. |
+| **AI Pipeline** | 1x panggilan multimodal (hingga 5 foto) via **Keluarga Gemini 3.x** (*Structured JSON Output* + *2D Visual Pointing/Bounding Box* berindeks foto) + fallback berjenjang. | Pelatihan/fine-tuning model *custom computer vision* (YOLO/Mask R-CNN) mandiri. |
+| **Konektivitas 3T** | Unggah berbandwith rendah (`≤ 200 KB/foto`) + pelaporan dari luar radius 500 m tidak diblokir + **Verifikasi Berjenjang 2 Lapis (Korwil/Pengawas → Dinas)**. | Mode *offline-first* penuh (`IndexedDB` background sync — dijadwalkan Fase 3). |
 
-### 1.4 Indikator Keberhasilan (KPI Produk & Teknis)
-1. **Verification Lead Time:** Penurunan rata-rata selisih waktu dari status `Terkirim` hingga `Terverifikasi`.
-2. **AI–Officer Agreement Rate:** Persentase laporan di mana tingkat keparahan rekomendasi AI sesuai dengan penetapan akhir verifikator lapangan.
-3. **Report Completeness Rate:** Persentase laporan yang memiliki seluruh kolom wajib, foto bukti, dan koordinat GPS tervalidasi.
-4. **Target Performa Teknis (Low-Bandwidth Ready):**
-   - Ukuran foto hasil kompresi sisi klien **≤ 300 KB** (turun >85% dari foto kamera HP 2–5 MB).
-   - Waktu respons triase AI multimodal **≤ 8 detik** (p95) dengan *graceful fallback* jika jaringan/kuota API terganggu.
+### 1.5 Indikator Keberhasilan (KPI Produk & Teknis)
+1. **Verification Lead Time:** Penurunan rata-rata selisih waktu dari status `Terkirim` hingga `Terverifikasi` (termasuk percepatan jalur 3T melalui Verifikasi Lapis 1 oleh Korwil/Pengawas setempat).
+2. **AI–Officer Agreement Rate (Definisi Deterministik):** Persentase laporan terverifikasi di mana penilaian akhir petugas selaras dengan indikasi awal AI menggunakan aturan eksplisit **`|final_k - ai_recommended_k| <= 1`** (mengakomodasi AI yang mengeluarkan `1/3/5` sementara petugas dapat menetapkan skala antara `2` dan `4`).
+3. **Report Completeness Rate:** Persentase laporan yang memenuhi seluruh kolom wajib, komposisi multi-foto valid (wide shot + detail), koordinat GPS terekam, dan lolos konfirmasi privasi.
+4. **Target Performa Teknis (*Low-Bandwidth & Multi-Photo Ready*):**
+   - Ukuran tiap foto hasil kompresi sisi klien **≤ 200 KB** (total 5 foto maksimal **~1,0 MB**, aman jauh di bawah batas payload API Vercel **4,5 MB**).
+   - Waktu respons triase AI multimodal untuk **1–5 foto dalam 1 panggilan API** adalah **≤ 15 detik (p95)** dengan *graceful fallback* jika jaringan/kuota API terganggu.
    - Skor Lighthouse Mobile Performance **≥ 85** pada simulasi jaringan 3G lambat.
 
 ---
 
 ## 2. Profil Pengguna & Hak Akses
 
-| Peran (Role Switcher) | Tujuan Utama | Aksi Utama pada Aplikasi |
+| Peran (*Role Switcher*) | Tujuan Utama | Aksi Utama & Batasan Hak Akses |
 | :--- | :--- | :--- |
-| **Kepala Sekolah** | Melaporkan kerusakan sarpras secara cepat dari lokasi sekolah tanpa surat fisik. | Pilih SD dari direktori, perbarui jumlah siswa (opsional), pilih kategori kerusakan, unggah foto terkompresi, rekam koordinat GPS, pantau status laporan. |
-| **Admin Dinas & Verifikator Lapangan** | Memilah antrean perbaikan secara objektif, memverifikasi lapangan, dan mengatur bobot prioritas daerah. | Lihat antrean peringkat dinamis, tinjau foto + flag GPS + triase AI, centang daftar periksa inspeksi, konfirmasi/ubah (`override`) nilai `K` dan `B`, ubah status laporan, konfigurasi bobot `w₁–w₄`, pantau metrik KPI. |
-| **Masyarakat / Orang Tua (Publik)** | Mengetahui status perbaikan sekolah dan alasan objektif urutan prioritas antar-sekolah. | Lihat daftar & peta prioritas publik, baca kartu penjelasan peringkat, lacak linimasa 5 status berstempel waktu tanpa data pribadi siswa. |
+| **Kepala Sekolah** | Melaporkan kerusakan sarpras secara cepat dari sekolah tanpa surat fisik. | Pilih SD dari direktori, isi kategori/cakupan/klaim siswa terdampak & lama tunggu, unggah **maks. 5 foto** (wajib Foto #1 *wide shot* + detail), gunakan kuas blur wajah manual, konfirmasi dialog validitas & privasi, rekam GPS, pantau status laporan. **Tidak berhak mengubah `student_count` profil sekolah.** |
+| **Admin Dinas & Verifikator Lapangan** *(termasuk delegasi Lapis 1 Korwil/Pengawas untuk 3T)* | Memilah antrean perbaikan secara objektif, memverifikasi lapangan/berjenjang, dan menjaga integritas data daerah. | Lihat antrean peringkat dinamis, kelola data profil sekolah (termasuk pemutakhiran manual `student_count` & koordinat NPSN), tinjau multi-foto + overlay titik AI + flag GPS/3T, centang checklist inspeksi, konfirmasi/koreksi (`override`) **`K`, `B`, `affected_students`, dan `existing_wait_months`**, ubah status (+ unggah foto pasca-perbaikan saat `Selesai`), konfigurasi bobot `w₁–w₄` dalam batas aman, pantau KPI. |
+| **Masyarakat / Orang Tua (Publik)** | Memantau status perbaikan, transparansi peringkat, dan melakukan **kontrol sosial (*Social Auditing*)**. | Lihat **Antrean Prioritas Terverifikasi** (terpisah dari laporan mentah `Terkirim`), lihat foto kerusakan secara terbuka, baca kartu penjelasan peringkat, lacak linimasa 5 status berstempel waktu, serta pantau peta sebaran ringan. |
 
 ---
 
-## 3. Spesifikasi Kebutuhan Fungsional (Functional Requirements)
+## 3. Spesifikasi Kebutuhan Fungsional (*Functional Requirements*)
 
-### FR-01: Direktori Sekolah Percontohan & Penyesuaian Jumlah Siswa
-- **Deskripsi:** Sistem memuat 6–8 profil SD negeri nyata dari data referensi publik Kemendikdasmen (`referensi.data.kemdikbud.go.id`) berisi `npsn`, `nama_sekolah`, `kecamatan`, `kabupaten`, `latitude`, `longitude`, dan `jumlah_siswa`.
-- **Ketentuan:**
-  - Kepala sekolah memilih sekolah melalui pencarian nama atau NPSN.
-  - Tersedia opsi penyesuaian manual `jumlah_siswa` jika data Dapodik belum tersedia/terkini, dengan mencatat label sumber (`referensi_publik` vs `input_manual`).
+### FR-01: Direktori Sekolah Percontohan, Penanda Wilayah 3T & Tata Kelola Profil
+- **Deskripsi:** Sistem memuat 6–8 profil SD negeri nyata dari data referensi publik Kemendikdasmen (`referensi.data.kemdikbud.go.id`) berisi `npsn` (*bukan NISN*), `name`, `district`, `regency`, `latitude`, `longitude`, `student_count`, `student_count_source`, dan penanda wilayah **`is_remote_3t`** (`boolean`).
+- **Ketentuan Akses & Anti-Manipulasi:**
+  - Kepala sekolah hanya dapat **memilih (read-only)** sekolah dari direktori melalui pencarian nama atau NPSN.
+  - **Pencabutan Hak Ubah `student_count` dari Kepala Sekolah:** Endpoint `PATCH /api/schools/[id]` dibatasi **hanya untuk peran Admin Dinas** agar pelapor tidak dapat menggelembungkan batas atas `affected_students` secara sepihak. Admin Dinas juga dapat mengoreksi koordinat sekolah apabila titik referensi Kemendikdasmen terbukti meleset di lapangan.
+  - Di `seed.sql`, **1–2 sekolah** ditandai `is_remote_3t = true` untuk mendemonstrasikan **Jalur Verifikasi Berjenjang (3T)**.
 
-### FR-02: Portal Pelaporan Terstruktur (Mobile-First)
+### FR-02: Portal Pelaporan Multi-Foto, Privasi 3 Lapis & Anti-Kecurangan (Mobile-First)
 - **Input Wajib:**
   1. Sekolah (`school_id` dari direktori).
   2. Kategori kerusakan: `atap` | `sanitasi` | `kelistrikan`.
   3. Deskripsi kondisi singkat (minimal 15 karakter).
-  4. Cakupan area terdampak (`damage_scope`: `ruang_tertentu` | `fasilitas_bersama` | `seluruh_sekolah`) & **Jumlah siswa terdampak langsung** (`affected_students`, bilangan bulat dengan validasi kode `1 <= affected_students <= schools.student_count`).
-     - *Guardrail Anti-Bias Ukuran Sekolah:* Form secara eksplisit membedakan **Total Siswa Sekolah** (data direktori) dengan **Siswa Terdampak Langsung** di area rusak (contoh: pada SD besar berjumlah 400 siswa, bila kerusakan hanya terjadi di 1 ruang kelas berisi 28 siswa, input `affected_students` adalah `28` → `D = 1`, bukan `400`).
-  5. Lama kerusakan telah berlangsung (`existing_wait_months`, default `0` untuk kerusakan baru; memungkinkan pencatatan kerusakan lama yang baru didigitalisasi).
-  6. Foto bukti kerusakan (JPEG/PNG/WebP/HEIC).
+  4. Cakupan area terdampak (`damage_scope`: `ruang_tertentu` | `fasilitas_bersama` | `seluruh_sekolah`) & **Klaim awal jumlah siswa terdampak langsung** (`affected_students`, validasi server `1 <= affected_students <= schools.student_count`).
+     - *Guardrail Anti-Bias Ukuran Sekolah:* Form membedakan tegas **Total Siswa Sekolah** dengan **Siswa Terdampak Langsung** di area rusak (contoh: SD besar 400 siswa yang rusak 1 ruang kelas berisi 28 siswa diisi `28` → `D = 1`, bukan `400`). Nilai ini berstatus **klaim awal** yang dapat dikoreksi petugas saat verifikasi.
+  5. **Klaim awal lama kerusakan berlangsung** (`existing_wait_months`, default `0`; berstatus klaim awal yang dapat dikoreksi verifikator agar tidak dimanipulasi menjadi `T = 5`).
+  6. **Unggahan Multi-Foto (Minimal 2 foto untuk kepatuhan komposisi, Maksimal 5 foto per laporan; fallback minimal 1 jika darurat demo):**
+     - **Foto #1 (`index: 0`, `shot_type: "wide_shot"` — Wajib):** Sudut lebar yang memperlihatkan bangunan/fasad atau papan nama sekolah sebagai bukti konteks lokasi fisik (mempersulit pemalsuan foto dari internet).
+     - **Foto #2–#5 (`index: 1..4`, `shot_type: "damage_detail"` — Min. 1, Maks. 4):** Foto detail/close-up titik kerusakan dari berbagai sudut.
   7. Koordinat GPS dari peramban (`navigator.geolocation`).
-- **Kompresi Citra Sisi Klien (Client-Side Image Compression):**
-  - Sebelum diunggah, foto dikompresi di peramban (Canvas / `browser-image-compression`) menjadi resolusi maksimal **1280px** (sisi terpanjang), format WebP/JPEG kualitas ~0,72, target **≤ 300 KB**.
-  - Antarmuka menampilkan indikator efisiensi unggahan (mis. *"Foto dikompresi: 3,8 MB → 185 KB"*).
-- **Verifikasi Lokasi & Anti-Spoofing (Haversine Distance):**
-  - Hitung jarak antara koordinat GPS pelapor dan koordinat NPSN resmi sekolah:
-    - **Jarak ≤ 500 meter:** Status `Lokasi Terverifikasi GPS` (`location_verified = true`).
-    - **Jarak > 500 meter atau izin GPS ditolak/gagal:** Laporan **tetap diizinkan terkirim** (mengakomodasi kepala sekolah yang harus berpindah mencari sinyal), namun otomatis ditandai **`Perlu Verifikasi Lapangan Wajib`** (`needs_field_verification = true`) lengkap dengan informasi selisih jarak (meter/km).
+- **Kompresi Citra Sisi Klien (*Client-Side Image Compression*):**
+  - Setiap foto dikompresi di peramban (Canvas / `browser-image-compression`) menjadi resolusi maksimal **1280px** (sisi terpanjang), format WebP/JPEG kualitas ~0,70, target **≤ 200 KB per foto**.
+  - Total 5 foto maksimal **~1,0 MB**, tetap ringan di jaringan daerah dan jauh di bawah limit payload API Vercel **4,5 MB**.
+  - Antarmuka menampilkan penghematan ukuran total (mis. *"4 foto dikompresi: 14,2 MB → 680 KB"*).
+- **Alur Privasi Foto 3 Lapis (Keterbukaan Penuh Tanpa Ekspos Wajah Siswa):**
+  - Karena foto kerusakan ditampilkan **terbuka penuh** di Tampilan Transparansi Publik (*Social Auditing*), sistem menerapkan **3 Lapis Kendali Privasi**:
+    1. **Lapis 1 — Alat Sensor Wajah Manual + Pra-Deteksi Klien (`PhotoPrivacyEditor.tsx`):**
+       - Pelapor disediakan **kuas blur/sensor manual di atas `<canvas>`** untuk menutup wajah siswa/guru sebelum unggah.
+       - *Sangat Disarankan (Opsi Paling Aman untuk Free Tier):* Jalankan deteksi wajah ringan **100% di browser klien** menggunakan **MediaPipe Face Detector JS** (`@mediapipe/tasks-vision`) sebelum tombol kirim diaktifkan, sehingga sistem otomatis memunculkan peringatan *"Terdeteksi wajah pada Foto #X — harap sensor dulu"* dan foto berwajah siswa **tidak pernah terkirim ke server AI eksternal**.
+    2. **Lapis 2 — Pengecekan Otomatis AI saat Unggah (Reject-on-Detect):**
+       - Saat `POST /api/reports` berjalan, AI mengevaluasi seluruh foto terhadap parameter `contains_identifiable_person` beserta `flagged_photo_indices`.
+       - Jika masih ada wajah belum tersensor yang lolos, API **LANGSUNG MENOLAK permintaan (`HTTP 422 Unprocessable Entity`)** disertai alasan jelas dan nomor foto terkait—**foto ditolak sebelum pernah disimpan ke Supabase Storage maupun database publik**.
+    3. **Lapis 3 — Dialog Konfirmasi Akhir Pelapor (*Final Attestation Modal*):**
+       - Sebelum laporan dikirim, pelapor wajib mencentang dan mengonfirmasi dialog pernyataan bahwa: (a) seluruh data & foto merupakan kondisi aktual sekolah, dan (b) tidak ada wajah siswa/individu yang dapat dikenali (atau seluruhnya telah disensor). Timestamp persetujuan dicatat di `privacy_attested_at`.
+- **Verifikasi Lokasi (Haversine *Soft Guardrail*) & Anti-Spam:**
+  - **Kejujuran Teknis GPS:** Peramban web tidak dapat mendeteksi aplikasi *Fake GPS* secara absolut pada `navigator.geolocation`. Oleh karena itu, pencocokan jarak Haversine terhadap koordinat NPSN diposisikan sebagai ***soft guardrail*** yang diperkuat oleh aturan Foto #1 *wide shot* dan *Social Auditing* publik:
+    - **Jarak ≤ 500 meter:** `location_verified = true` (lencana hijau: *Lokasi dalam Radius Sekolah*).
+    - **Jarak > 500 meter atau GPS tidak tersedia:** Laporan **tetap diizinkan terkirim** (mengakomodasi sekolah 3T tanpa sinyal yang harus berpindah mencari jaringan serta potensi deviasi koordinat NPSN), namun otomatis menandai `needs_field_verification = true` dengan label netral **`Di Luar Radius 500 m — Perlu Konfirmasi Lapangan/Korwil`** beserta selisih jarak.
+  - **Pencegahan Spam / "Gacha" Skor AI:** Pada `POST /api/reports`, backend memeriksa apakah `school_id` yang sama masih memiliki laporan aktif berstatus `submitted` atau `verified` pada `category` yang sama. Jika ada, permintaan **ditolak (`HTTP 409 Conflict`)** dengan pesan informatif bahwa laporan sebelumnya pada kategori tersebut masih dalam proses penanganan.
 
-### FR-03: Pipeline Triase AI Multimodal, Penandaan Titik (*Visual Pointing*) & Pemberian Poin Kerusakan (*Decision Support Only*)
+### FR-03: Pipeline Triase AI Multimodal (Multi-Foto), Penandaan Titik & Batas Tegas AI vs. Kode
 - **Prinsip Pemisahan Tegas (AI *Hanya* Membaca Foto, Kode Melakukan Seluruh Kalkulasi):**
-  - AI **dibatasi secara ketat** hanya untuk menganalisis bukti visual dari foto yang diunggah (mendeteksi titik kerusakan + mengestimasi poin kerusakan visual `K` & `B` + menyusun checklist inspeksi).
-  - AI **TIDAK PERNAH** menghitung skor prioritas, bobot, `D`, `T`, urutan peringkat, status *Safety Fast-Track*, jarak GPS, maupun KPI. Seluruh perhitungan matematis dan logika bisnis dieksekusi **100% secara deterministik oleh kode aplikasi (`lib/scoring.ts` & `lib/geo.ts`)** yang dapat diaudit dan diuji lewat *unit test*.
+  - AI **dibatasi secara ketat** hanya untuk menganalisis bukti visual dari 1–5 foto yang diunggah.
+  - AI **TIDAK PERNAH** menghitung skor prioritas, bobot, `D`, `T`, urutan peringkat, *Safety Fast-Track*, jarak GPS, maupun KPI. Seluruh perhitungan matematis dieksekusi **100% secara deterministik oleh kode (`lib/scoring.ts` & `lib/geo.ts`)**.
+- **Pelurusan Klaim Permen PUPR No. 22/PRT/M/2018 & Keterbatasan Foto 2D:**
+  - AI **tidak diklaim mampu menghitung persentase kerusakan bangunan secara eksak** dari foto 2D (foto 2D tidak dapat mendeteksi kerusakan struktural tersembunyi seperti pelapukan bagian dalam atau korosi tulangan).
+  - Fungsi resmi AI adalah **"memberikan indikasi awal tingkat keparahan visual yang dipetakan ke kategori Ringan / Sedang / Berat mengacu bahasa Permen PUPR No. 22/PRT/M/2018"** agar selaras dengan kosakata formulir Dapodik, sedangkan penilaian teknis struktur sepenuhnya menjadi wewenang petugas lapangan.
 
 | Proses / Kalkulasi | Dikerjakan Oleh | Keterangan |
 | :--- | :---: | :--- |
-| Deteksi kerusakan pada foto + koordinat titik/kotak (`box_2d`, `point_2d`) | **AI (Vision)** | Membaca foto kerusakan & memberi `severity_point` (1–5) per titik temuan. |
-| Estimasi awal nilai visual `recommended_k` (1/3/5), `recommended_b` (1–5), `confidence_score`, `inspection_checklist`, `contains_identifiable_person` | **AI (Vision)** | Hanya rekomendasi awal (*decision support*), wajib dikonfirmasi/di-override petugas. |
+| Pengecekan privasi wajah (*reject-on-detect*), deteksi titik/kotak kerusakan berindeks foto (`photo_index`, `box_2d`, `point_2d`, `severity_point`) | **AI (Vision — 1x call untuk 1–5 foto)** | Hanya observasi visual dari foto input. |
+| Indikasi awal visual `recommended_k` (1/3/5), `recommended_b` (1–5), `confidence_score`, `hazard_summary`, `inspection_checklist` (2–3 butir) | **AI (Vision)** | Hanya rekomendasi awal (*decision support*), wajib dikonfirmasi/di-override petugas. |
+| Validasi anti-spam laporan aktif (`409 Conflict`) & batas `affected_students <= student_count` | **Kode + SQL** | 100% deterministik. |
 | Pemetaan `D` (dari `affected_students`) & `T` (dari `total_waiting_months`) | **Kode (`lib/scoring.ts`)** | 100% deterministik, bebas halusinasi LLM. |
-| Rumus `Skor Prioritas = w₁K + w₂B + w₃D + w₄T` & validasi `∑w = 1,00` | **Kode (`lib/scoring.ts`)** | 100% deterministik, real-time saat bobot diubah. |
-| Penentuan **Safety Fast-Track (`B = 5`)**, sorting antrean & *tie-breaker* | **Kode (`lib/scoring.ts`)** | 100% deterministik & auditable. |
-| Generasi teks **Kartu Penjelasan Peringkat** (*Rank Explainability*) | **Kode (`lib/scoring.ts`)** | Template deterministik Bahasa Indonesia (biaya Rp 0, konsisten 100%). |
-| Validasi jarak GPS Haversine (≤500 m vs flag wajib survei) | **Kode (`lib/geo.ts`)** | 100% matematis. |
-| Perhitungan 3 KPI & `ai_officer_agreed` | **Kode + SQL** | 100% deterministik. |
+| Rumus `Skor Prioritas = w₁K + w₂B + w₃D + w₄T` & guardrails bobot (`w₁+w₂ ≥ 0,60`, `∑w = 1,00`) | **Kode (`lib/scoring.ts`)** | 100% deterministik, real-time saat bobot diubah. |
+| Penentuan **Safety Fast-Track (`B = 5`)**, sub-ranking Fast-Track, pemisahan antrean `verified` vs `submitted` | **Kode (`lib/scoring.ts`)** | 100% deterministik & auditable. |
+| Generasi teks **Kartu Penjelasan Peringkat** (*Rank Explainability*) | **Kode (`lib/scoring.ts`)** | Template deterministik Bahasa Indonesia (Rp 0). |
+| Validasi jarak GPS Haversine (`≤ 500 m`) | **Kode (`lib/geo.ts`)** | 100% matematis (*soft guardrail*). |
+| Perhitungan 3 KPI termasuk `ai_officer_agreed = (\|final_k - ai_recommended_k\| <= 1)` | **Kode + SQL** | 100% deterministik. |
 
-- **Strategi Model Berjenjang (Migrasi Resmi Pasca-Deprekasi 1 Desember 2026 — Rp 0 Tanpa Kartu Kredit):**
-  - *Konteks Migrasi:* Mulai **1 Desember 2026**, Google menghentikan/me-reroute otomatis `gemini-2.5-flash` ke `gemini-3.5-flash-lite` dan membatasi `gemini-2.5-flash-lite` untuk proyek baru. Oleh karena itu, SCOPE langsung menggunakan keluarga **Gemini 3.x** melalui 1 API key **Google AI Studio Free Tier** yang dapat diatur lewat *environment variable* tanpa ubah kode:
-  1. **Model Utama (`GEMINI_PRIMARY_MODEL=gemini-3.8-flash`):** Dipilih sebagai default karena akurasi **spatial grounding / bounding box / visual pointing** yang jauh lebih presisi untuk menandai lokasi spesifik kerusakan (retak dinding/tembok, kuda-kuda atap melendut, kebocoran sanitasi, kabel listrik terbuka) sekaligus tersedia di **Free Tier**.
-  2. **Model Fallback #1 (`GEMINI_FALLBACK_MODEL=gemini-3.5-flash-lite`):** Pengganti resmi `gemini-2.5-flash` dengan latensi super rendah dan kuota throughput tinggi di **Free Tier**. Dipakai otomatis bila `gemini-3.8-flash` terkena *rate limit* atau *timeout*, atau dapat dijadikan model utama apabila tim memprioritaskan kecepatan respons dibanding presisi batas kotak.
-  3. **Model Fallback #2 Lintas Penyedia (Opsional — Rp 0 Tanpa CC):** **Groq Free Tier (`meta-llama/llama-4-scout-17b-16e-instruct`)** sebagai cadangan klasifikasi keparahan, pemberian poin (`K`, `B`), dan checklist apabila Google AI Studio sedang terkena limit harian (catatan: mode cadangan ini fokus pada skor & ringkasan tanpa overlay koordinat presisi).
-  4. **Fallback #3 (Zero-Failure Mode):** Bila seluruh API AI gagal/offline, laporan **tetap tersimpan sukses** dengan `ai_status = "fallback_manual"` agar alur pelaporan tidak pernah terputus.
-- **Keluaran Terstruktur Wajib (*Structured JSON Output* — Server-Side Only):**
-  - `severity_label`: `"Ringan"` | `"Sedang"` | `"Berat"` (mengacu ambang Permen PUPR No. 22/PRT/M/2018: ≤30%, >30–45%, >45%).
-  - `recommended_k`: `1` (Ringan) | `3` (Sedang) | `5` (Berat) — poin tingkat kerusakan fisik keseluruhan.
-  - `recommended_b`: `1` | `2` | `3` | `4` | `5` — poin estimasi awal Risiko Keselamatan.
-  - `confidence_score`: angka desimal `0.00` – `1.00`.
-  - `hazard_summary`: ringkasan bahaya 1–2 kalimat dalam Bahasa Indonesia lugas berdasarkan bukti visual foto.
-  - `damage_detections`: array **1–5 temuan kerusakan terlokalisasi** pada foto (mis. retak struktural tembok, atap berlubang, kabel terkelupas), masing-masing memuat:
-    - `label`: nama kerusakan singkat (Bahasa Indonesia).
-    - `box_2d`: `[ymin, xmin, ymax, xmax]` ter-normalisasi pada grid integer `0–1000` (standar native spatial Gemini).
-    - `point_2d`: `[y, x]` koordinat titik pusat kerusakan (`0–1000`) untuk menampilkan **pin/penanda bernomor interaktif** di atas foto.
-    - `severity_point`: poin keparahan khusus titik tersebut (`1–5`).
-    - `hazard_note`: penjelasan singkat mengapa area tersebut berisiko.
-  - `inspection_checklist`: array berisi **2–3 butir** instruksi inspeksi lapangan spesifik kategori & titik temuan pada foto (mis. *"Ukur lebar celah retak vertikal pada tembok penyangga dan periksa pergeseran balok ring"*).
-  - `contains_identifiable_person`: boolean (deteksi apakah terdapat wajah/identitas siswa pada foto untuk pengaman privasi).
-- **Render Overlay Visual di Antarmuka (Biaya Rp 0 — Pure SVG/CSS):**
-  - Pada pratinjau hasil triase dan Dasbor Verifikator Dinas, koordinat `0–1000` dikonversi langsung menjadi persentase responsif (`top: y / 10 %`, `left: x / 10 %`) untuk menggambar kotak area rusak (*bounding box*) + pin bernomor (`#1`, `#2`, ...) berkode warna (Merah: poin 4–5, Oranye: poin 3, Kuning: poin 1–2) tepat di atas foto tanpa pustaka CV berat.
-- **Pengamanan & Mitigasi Risiko AI:**
-  - **Low-Confidence Guardrail:** Jika `confidence_score < 0.70`, sistem otomatis menetapkan `ai_needs_manual_review = true` dan menampilkan lencana **`Perlu Peninjauan Manual`** agar laporan tidak pernah diturunkan prioritasnya akibat keraguan AI.
-  - **Privacy Guardrail:** Jika `contains_identifiable_person = true`, sistem menandai `ai_privacy_flag = true` sehingga foto disamarkan/disembunyikan pada Tampilan Publik sampai diganti atau diverifikasi admin.
-  - **Strict Caching:** Hasil AI beserta array `damage_detections` dan `ai_model_used` disimpan permanen di basis data per laporan (tidak pernah dipanggil ulang saat halaman dibuka).
+- **Strategi Model Berjenjang (Seragam via Env Var — Rp 0 Tanpa Kartu Kredit):**
+  1. **Model Utama (`GEMINI_PRIMARY_MODEL`):** Default rekomendasi **`gemini-3.8-flash`** *(wajib diverifikasi ketersediaannya di akun Google AI Studio tim sebelum koding; apabila tim memilih satu model seragam tercepat, set `GEMINI_PRIMARY_MODEL=gemini-3.5-flash-lite`)*. Dipanggil **1 kali saja** dengan seluruh array 1–5 foto untuk hemat kuota RPM/RPD dan konsistensi analisis lintas sudut.
+  2. **Model Fallback #1 (`GEMINI_FALLBACK_MODEL=gemini-3.5-flash-lite`):** Pengganti resmi `gemini-2.5-flash` pasca-1 Desember 2026 dengan latensi rendah dan throughput tinggi di Free Tier; aktif otomatis jika primary terkena limit/timeout.
+  3. **Model Fallback #2 Lintas Penyedia (Opsional — Rp 0 Tanpa CC):** **Groq Free Tier (`meta-llama/llama-4-scout-17b-16e-instruct`)** khusus cadangan scoring & checklist jika Google AI Studio terkena limit harian.
+  4. **Fallback #3 (Zero-Failure Mode):** Bila seluruh API AI gagal, laporan tetap dapat disimpan (jika sudah lolos pra-deteksi privasi klien + dialog konfirmasi) dengan `ai_status = "fallback_manual"`.
+- **Render Overlay Visual Multi-Foto (`DamageOverlayImage.tsx` — Pure SVG/CSS):**
+  - Setiap temuan pada `damage_detections` menyertakan **`photo_index` (`0`–`4`)**, sehingga saat pengguna menggeser galeri/thumbnail Foto #1 s.d. #5, komponen hanya menggambar kotak `box_2d` dan pin bernomor `point_2d` milik `photo_index` aktif tersebut.
+- **Pengamanan Risiko AI:**
+  - **Low-Confidence Guardrail:** Jika `confidence_score < 0.70` → otomatis tandai `ai_needs_manual_review = true` (**`Perlu Peninjauan Manual`**).
+  - **Strict Caching:** Hasil AI (`ai_detections_json`, `ai_checklist_json`, `ai_model_used`) disimpan permanen di PostgreSQL; tidak pernah memanggil AI ulang saat halaman dibaca.
 
-### FR-04: Mesin Pemeringkatan Prioritas (Weighted Rubric Model 1–5 + Safety Fast-Track)
+### FR-04: Mesin Pemeringkatan Prioritas (Weighted Rubric 1–5, Guardrail Bobot & Pemisahan Status)
 - **Rumus Dasar:**
   $$\text{Skor Prioritas} = (w_1 \times K) + (w_2 \times B) + (w_3 \times D) + (w_4 \times T)$$
   dengan syarat $w_1 + w_2 + w_3 + w_4 = 1{,}00$ dan $K, B, D, T \in \{1, 2, 3, 4, 5\}$. Hasil dibulatkan 2 angka di belakang koma (`1,00` – `5,00`).
-- **Bobot Default:** $w_1 (K) = 0{,}35$, $w_2 (B) = 0{,}35$, $w_3 (D) = 0{,}15$, $w_4 (T) = 0{,}15$.
+- **Bobot Default & Batas Pengaman Tata Kelola (*Weight Guardrails*):**
+  - Default: $w_1 (K) = 0{,}35$, $w_2 (B) = 0{,}35$, $w_3 (D) = 0{,}15$, $w_4 (T) = 0{,}15$.
+  - **Batas Minimum/Maksimum Wajib di Kode & DB** (agar guardrail anti-bias ukuran sekolah tidak bisa dibatalkan oleh konfigurasi bobot ekstrem):
+    - `w_damage (K) >= 0.25` dan `w_safety (B) >= 0.25`, dengan **`w_damage + w_safety >= 0.60`** (kondisi fisik & keselamatan selalu menguasai minimal 60%).
+    - `0.05 <= w_students (D) <= 0.25`.
+    - `0.05 <= w_waiting (T) <= 0.25`.
+    - Total wajib `ROUND(w_damage + w_safety + w_students + w_waiting, 2) = 1.00`.
 - **Pemetaan Rubrik Skala 1–5:**
 
 | Parameter | Skala 1 | Skala 2 | Skala 3 | Skala 4 | Skala 5 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **K: Tingkat Kerusakan** *(Permen PUPR 22/2018)* | Ringan (≤ 30%) | Ringan–Sedang *(override petugas)* | Sedang (> 30–45%) | Sedang–Berat *(override petugas)* | Berat (> 45%) |
+| **K: Tingkat Kerusakan** *(Bahasa Permen PUPR 22/2018)* | Ringan (≤ 30%) | Ringan–Sedang *(override petugas)* | Sedang (> 30–45%) | Sedang–Berat *(override petugas)* | Berat (> 45%) |
 | **B: Risiko Keselamatan** | Mengganggu kenyamanan, tanpa bahaya cedera | Ganggu KBM saat hujan/lembap | Ganggu kesehatan/fungsi dasar (mis. sanitasi macet) | Risiko tinggi kecelakaan dalam waktu dekat | **Kritis mengancam jiwa** (nyaris roboh / kabel terbuka dekat air) |
-| **D: Dampak Siswa** *(otomatis)* | `< 30` siswa | `30–60` siswa | `61–100` siswa | `101–150` siswa | `> 150` siswa |
-| **T: Lama Tunggu** *(otomatis)* | `< 3` bulan | `3–6` bulan | `7–12` bulan | `13–24` bulan | `> 24` bulan |
+| **D: Dampak Siswa** *(otomatis dari siswa terdampak langsung)* | `< 30` siswa | `30–60` siswa | `61–100` siswa | `101–150` siswa | `> 150` siswa |
+| **T: Lama Tunggu** *(otomatis dari bulan tunggu terverifikasi)* | `< 3` bulan | `3–6` bulan | `7–12` bulan | `13–24` bulan | `> 24` bulan |
 
-- **Aturan Jalur Cepat Keselamatan (*Safety Fast-Track*):**
-  - Apabila laporan telah terkonfirmasi memiliki **`B = 5`**, sistem menyematkan lencana **`Darurat Keselamatan`** (`is_safety_fast_track = true`) dan menempatkannya di puncak antrean tanpa menunggu kenaikan skor lama tunggu (`T`).
-  - Laporan berstatus `Terkirim` (belum diverifikasi petugas) yang diprediksi AI bernilai `B = 5` diberi lencana sementara **`Dugaan Darurat — Prioritas Survei`** agar segera ditinjau verifikator.
-- **Aturan Pengurutan Deterministik (Sorting):**
-  1. `is_safety_fast_track` (`true` lebih dulu)
-  2. `priority_score` (terbesar ke terkecil)
-  3. Tie-breaker: `effective_b DESC`, `effective_k DESC`, `total_waiting_months DESC`, `created_at ASC`.
+- **Pemisahan Tegas Peringkat Resmi (`Verified`) vs. Antrean Awal (`Submitted`):**
+  - **Peringkat Resmi Publik** hanya mencakup laporan yang telah melewati verifikasi petugas (`status IN ('verified', 'budgeted', 'in_progress', 'completed')`) menggunakan nilai sah **`final_k`** dan **`final_b`**.
+  - Laporan berstatus `submitted` **tidak dicampur** ke dalam urutan peringkat resmi publik (ditampilkan di tab terpisah *"Laporan Masuk — Menunggu Verifikasi"* tanpa nomor peringkat).
+  - Penggunaan `COALESCE(final_k, ai_recommended_k)` hanya berlaku pada **Antrean Triage Internal Dasbor Dinas** untuk membantu petugas memprioritaskan laporan mana yang harus disurvei/diverifikasi lebih dulu.
+- **Aturan *Safety Fast-Track (`B = 5`)* & Penanganan Penumpukan Antrean Darurat:**
+  - Laporan terverifikasi dengan **`final_b = 5`** menyandang lencana **`Darurat Keselamatan`** (`is_safety_fast_track = true`) dan menempati kelompok teratas di atas seluruh laporan `B ≤ 4`.
+  - **Penanganan Penumpukan Fast-Track:** Apabila banyak sekolah masuk `B = 5` secara bersamaan, urutan **di dalam** kelompok `Darurat Keselamatan` tidak bersifat acak/FIFO, melainkan diurutkan otomatis berdasarkan **`priority_score DESC` → `final_k DESC` → `affected_students DESC` → `total_waiting_months DESC` → `created_at ASC`**.
+  - Laporan `submitted` yang diprediksi AI bernilai `B = 5` hanya mendapat label internal **`Dugaan Darurat — Prioritas Survei`** di Dasbor Dinas.
 - **Kartu Penjelasan Peringkat (*Rank Explainability*):**
-  - Dihasilkan secara deterministik oleh fungsi template (biaya Rp 0, konsisten 100%) pada Dasbor Dinas dan Tampilan Publik:
-    > *“Peringkat #1 (Skor 4,70/5,00 — Darurat Keselamatan): Kerusakan atap berat dengan risiko roboh langsung, berdampak pada 120 siswa, telah menunggu 14 bulan.”*
-- **Pembuktian Anti-Bias Ukuran Sekolah (Mengapa Sekolah Besar Rusak Ringan Tidak Mengalahkan Sekolah Kecil Rusak Berat):**
-  1. **Dominasi Bobot Fisik & Keselamatan (70% vs 15%):** `K (35%) + B (35%) = 70%`, sedangkan `D` hanya `15%`. Kontribusi maksimum `D = 5` hanyalah `0,15 × 5 = 0,75` poin.
-  2. **Pengukuran `D` Berbasis Area Terdampak Langsung:** Jika SD besar (400 siswa) hanya rusak 1 ruang kelas (28 siswa), maka `D = 1` (`0,15` poin), bukan `D = 5`.
-  3. **Simulasi Perbandingan Ekstrem:**
-     - *SD Besar Rusak Ringan & Aman (bahkan dengan `D = 5` & baru lapor `T = 1`):* `(0,35×1) + (0,35×1) + (0,15×5) + (0,15×1) = 1,60 / 5,00`. Bahkan jika sudah menunggu >2 tahun (`T = 5`), skor maksimalnya hanya **`2,20 / 5,00`**.
-     - *SD Kecil Terpencil (25 siswa, `D = 1`, baru lapor `T = 1`) dengan Kerusakan Berat & Risiko Kecelakaan Tinggi (`K = 5, B = 4`):* `(0,35×5) + (0,35×4) + (0,15×1) + (0,15×1) = 3,45 / 5,00` → tetap **jauh mengalahkan** SD besar rusak ringan (`1,60`–`2,20`).
-     - *SD Kecil Terpencil (25 siswa, `D = 1`, baru lapor `T = 1`) dengan Bahaya Kritis (`K = 5, B = 5`):* Skor `3,80 / 5,00` + **Safety Fast-Track (`Darurat Keselamatan`)** → otomatis dipin ke **Peringkat #1** di atas seluruh laporan non-darurat tanpa memandang besar sekolah maupun lama tunggu.
+  - Template deterministik (Rp 0): *“Peringkat #1 (Skor 4,70/5,00 — Darurat Keselamatan): Kerusakan atap berat dengan risiko roboh langsung, berdampak pada 120 siswa, telah menunggu 14 bulan.”*
+- **Pembuktian Anti-Bias Ukuran Sekolah:**
+  1. Dengan bobot minimal `K + B ≥ 60%` (default 70%) dan `D ≤ 25%` (default 15%), kontribusi maksimal `D = 5` pada default hanyalah `0,75` poin.
+  2. SD besar rusak ringan & aman (`K=1, B=1, D=5, T=1`) hanya memperoleh **`1,60/5,00`** (maksimal **`2,20/5,00`** walau `T=5`), tetap kalah jauh dibanding SD kecil terpencil (`<30` siswa, `D=1, T=1`) yang rusak berat & rawan celaka (`K=5, B=4` → **`3,45/5,00`**) apalagi darurat kritis (`K=5, B=5` → **`3,80/5,00` + Fast-Track #1**).
 
-### FR-05: Dasbor Admin Dinas Pendidikan & Verifikasi Human-in-the-Loop
-- **Antrean Berperingkat Dinamis:** Tabel/kartu terurut otomatis dengan filter kategori (`Atap`, `Sanitasi`, `Kelistrikan`), filter status, dan filter khusus (`Darurat Keselamatan`, `Perlu Peninjauan Manual`, `Verifikasi Lokasi Wajib`).
-- **Panel Verifikasi Lapangan (Human-in-the-Loop):**
-  - Menampilkan foto bukti, peta/jarak koordinat GPS vs NPSN, hasil triase AI (`K`, `B`, confidence, ringkasan bahaya), dan 2–3 checklist inspeksi yang dapat dicentang petugas.
-  - Petugas **wajib** mengonfirmasi atau menyesuaikan (`override`) nilai akhir `K` (1–5, termasuk skala antara 2 dan 4) dan `B` (1–5), lalu menyimpan verifikasi.
-  - Sistem secara otomatis menghitung `ai_officer_agreed` (`true` jika kategori keparahan petugas sejalan dengan rekomendasi AI) untuk metrik KPI.
-- **Panel Konfigurasi Bobot Prioritas:**
-  - Slider / input numerik untuk `w₁ (K)`, `w₂ (B)`, `w₃ (D)`, `w₄ (T)` dengan validasi real-time bahwa total bobot = `100%` (`1,00`).
-  - Perubahan bobot langsung memperbarui urutan peringkat, skor seluruh laporan aktif, dan kartu penjelasan secara real-time, disertai tombol *"Kembalikan Bobot Default (35/35/15/15)"*.
-- **Manajemen Transisi Status & Jejak Audit:**
-  - Mendukung 5 status standar: `submitted` (*Terkirim*), `verified` (*Terverifikasi*), `budgeted` (*Dianggarkan*), `in_progress` (*Dalam Perbaikan*), `completed` (*Selesai*).
-  - Pada antarmuka demo utama, aksi cepat difokuskan pada 3 transisi inti (`Terkirim → Terverifikasi / Penyesuaian Petugas → Dalam Perbaikan`), sementara `Dianggarkan` dan `Selesai` tersedia pada kontrol lanjutan.
-  - Setiap perpindahan status menulis baris permanen ke `report_status_history` lengkap dengan stempel waktu (`timestamp`).
-- **Ringkasan KPI Langsung:** Menampilkan 3 metrik KPI (Rata-rata Verification Lead Time, AI–Officer Agreement Rate %, Report Completeness Rate %).
+### FR-05: Dasbor Admin Dinas, Verifikasi Berjenjang 3T & Audit Tata Kelola
+- **Antrean Berperingkat Dinamis & Filter Khusus:** Filter kategori, status, `Darurat Keselamatan`, `Perlu Peninjauan Manual`, `Di Luar Radius 500 m`, dan **`Jalur Verifikasi Berjenjang (3T)`** (`schools.is_remote_3t = true`).
+- **Alur Verifikasi Berjenjang 2 Lapis untuk Daerah 3T (Tanpa "Tim Khusus" Baru):**
+  - Menghindari usulan pembentukan tim kabupaten baru yang membebani anggaran terbatas daerah:
+    - **Lapis 1 (Verifikasi Awal Lokal → `Terverifikasi`):** Untuk sekolah `is_remote_3t = true`, verifikasi tahap awal didelegasikan kepada aparatur jejaring lokal yang sudah ada (**Koordinator Wilayah / Korwil kecamatan atau pengawas sekolah setempat**) melalui pemeriksaan bukti multi-foto/video tambahan agar *Verification Lead Time* tetap cepat. Status dicatat dengan `verification_tier = "korwil_3t"`.
+    - **Lapis 2 (Survei Teknis Kabupaten → `Dianggarkan`):** Tim teknis Dinas kabupaten cukup turun **satu kali** ketika laporan sudah masuk kandidat alokasi anggaran (`budgeted`) untuk validasi RAB & pemeriksaan struktur mendalam.
+  - Untuk sekolah non-3T (`is_remote_3t = false`), verifikasi langsung dijalankan verifikator Dinas (`verification_tier = "dinas_kabupaten"`).
+- **Panel Verifikasi Human-in-the-Loop & Mitigasi *Anchoring Bias*:**
+  - Menampilkan galeri 1–5 foto (Foto #1 *wide shot* + detail dengan toggle overlay titik/kotak AI `DamageOverlayImage`), jarak GPS vs NPSN, penanda 3T, dan 2–3 checklist inspeksi interaktif.
+  - **Mitigasi *Anchoring Bias*:** Petugas memeriksa foto & checklist terlebih dahulu; nilai `final_k` (1–5) dan `final_b` (1–5) **tidak disimpan otomatis tanpa aksi sadar**—petugas wajib memilih/mengonfirmasi `final_k`, `final_b`, serta berwenang **mengoreksi klaim `affected_students` dan `existing_wait_months`** sebelum menekan tombol *"Simpan Verifikasi"*.
+  - Sistem otomatis mencatat `ai_officer_agreed = (Math.abs(final_k - ai_recommended_k) <= 1)`.
+- **Panel Konfigurasi Bobot & Audit Histori:**
+  - Slider/input `w₁–w₄` dengan penegakan *weight guardrails* (`K+B ≥ 60%`, `D ≤ 25%`, `T ≤ 25%`, total `100%`) + kolom opsional `alasan_perubahan`.
+  - Setiap penyimpanan bobot baru mencatat baris riwayat permanen di **`priority_weight_history`** dan langsung menghitung ulang skor seluruh laporan aktif secara real-time.
+- **Manajemen Transisi Status & Bukti Pasca-Perbaikan:**
+  - 5 status standar: `submitted` → `verified` → `budgeted` → `in_progress` → `completed` (demo utama menyoroti 3 transisi inti `Terkirim → Terverifikasi → Dalam Perbaikan`, dengan kontrol penuh tersedia bagi admin).
+  - **Bukti Foto Pasca-Perbaikan:** Transisi ke status `completed` (*Selesai*) menyediakan/mewajibkan unggahan minimal 1 foto bukti penyelesaian (`completion_photos_json`, ≤ 200 KB) agar masyarakat dapat memverifikasi hasil perbaikan secara terbuka.
+  - Setiap transisi menulis jejak waktu permanen ke `report_status_history`.
+- **Ringkasan KPI Langsung:** Verification Lead Time (termasuk perbandingan normal vs 3T), AI–Officer Agreement Rate (`|ΔK| ≤ 1`), dan Report Completeness Rate.
 
-### FR-06: Tampilan Transparansi Publik
-- Menampilkan daftar peringkat sekolah terbuka beserta lencana `Darurat Keselamatan`, rincian visual skor `(K, B, D, T)`, kartu penjelasan otomatis, serta linimasa 5 status lengkap dengan stempel waktu tiap transisi.
-- **Peta Sebaran Ringan (Opsional — Biaya Rp 0):** Peta interaktif lokasi SD percontohan menggunakan **Leaflet + OpenStreetMap** dengan warna pin sesuai tingkat prioritas/status.
-- **Privasi Ketat (Privacy by Design):** API publik hanya memproyeksikan data fasilitas, jumlah siswa terdampak anonim, rincian skor, dan status perbaikan—tidak pernah mengekspos data pribadi siswa, identitas pelapor, ataupun foto yang memicu `ai_privacy_flag`.
+### FR-06: Tampilan Transparansi Publik (*Social Auditing*)
+- **Pemisahan Tab yang Jelas:**
+  - **Tab 1 — Antrean Prioritas Terverifikasi (Resmi):** Menampilkan seluruh laporan berstatus `verified`, `budgeted`, `in_progress`, `completed` yang sudah diurutkan resmi (Fast-Track terlebih dulu, lalu skor prioritas).
+  - **Tab 2 — Laporan Masuk (Menunggu Verifikasi):** Menampilkan laporan `submitted` secara transparan tanpa nomor peringkat resmi agar tidak mencampur data mentah dengan data terverifikasi.
+- **Keterbukaan Foto & Bukti Selesai:** Menampilkan galeri 1–5 foto kerusakan (yang telah lolos 3 lapis privasi wajah) secara terbuka sebagai kontrol sosial masyarakat, ditambah foto pasca-perbaikan saat status mencapai `Selesai`.
+- **Kartu Penjelasan, Linimasa 5 Status & Peta Ringan:** Rincian visual `(K, B, D, T)`, kartu penjelasan deterministik, linimasa 5 status berstempel waktu, serta peta sebaran **Leaflet + OpenStreetMap** (Rp 0).
 
 ---
 
-## 4. Kebutuhan Non-Fungsional (Non-Functional Requirements)
+## 4. Kebutuhan Non-Fungsional (*Non-Functional Requirements*)
 
-1. **Kompatibilitas Perangkat & Jaringan Daerah:** Desain *mobile-first* responsif (360px+), ukuran bundel ringan, kompresi foto di sisi klien, dan tidak bergantung pada pustaka peta berbayar yang berat.
-2. **HTTPS Wajib untuk Geolocation:** `navigator.geolocation` hanya aktif pada *secure context* (HTTPS/localhost). Baik Vercel (`*.vercel.app`) maupun Firebase Hosting (`*.web.app`) menyediakan SSL HTTPS gratis otomatis.
-3. **Keamanan API & Data:**
-   - `GEMINI_API_KEY` dan `SUPABASE_SERVICE_ROLE_KEY` hanya tersimpan di *environment variables* server, tidak pernah memakai prefix `NEXT_PUBLIC_` / `VITE_`.
-   - Validasi seluruh payload masukan di sisi server menggunakan **Zod**.
-   - Validasi tipe file & ukuran unggahan (maks. 1 MB pasca-kompresi) pada Storage.
-4. **Ketahanan Demo Hari Final (Demo-Proofing):**
-   - Menyediakan skrip `seed` deterministik untuk memulihkan 6–8 sekolah & contoh laporan awal dalam 1 perintah jika diperlukan sebelum presentasi.
-   - Cache hasil AI di DB dan sediakan mode fallback manual bila terjadi gangguan internet/limit API saat demo langsung.
+1. **Kompatibilitas Perangkat & Jaringan Daerah:** Desain *mobile-first* (360px+), kompresi multi-foto `≤ 200 KB/foto`, total unggahan 5 foto `~1 MB`.
+2. **HTTPS Wajib untuk Geolocation:** Disediakan gratis & otomatis oleh Vercel (`*.vercel.app`) dan Firebase Hosting (`*.web.app`).
+3. **Keamanan API, Privasi & Integritas Data:**
+   - `GEMINI_API_KEY`, `GROQ_API_KEY`, dan `SUPABASE_SERVICE_ROLE_KEY` murni server-side (tanpa prefix `NEXT_PUBLIC_` / `VITE_`).
+   - Validasi payload ketat dengan **Zod** (jumlah foto 1–5, ukuran per foto ≤ 300 KB batas keras server / target klien ≤ 200 KB, validasi `affected_students <= school.student_count`, validasi *weight guardrails*, anti-duplikasi laporan aktif).
+   - Foto gagal privasi (`contains_identifiable_person = true`) langsung ditolak sebelum diunggah ke Supabase Storage (tidak ada file yatim/bocor di bucket publik).
+4. **Ketahanan Demo Hari Final (*Demo-Proofing*):** Skrip `seed.sql` deterministik (6–8 SD termasuk 1–2 sekolah 3T + laporan berbagai status) dan fallback manual bila terjadi gangguan API.
 
 ---
 
@@ -193,162 +208,147 @@ SCOPE dibangun sebagai **sistem pelengkap (complementary layer) tingkat kabupate
 
 ### 5.1 Evaluasi Opsi Deployment: Vercel vs. Firebase
 
-Banyak tim hackathon terjebak pada **syarat kartu kredit** di layanan *cloud* (terutama Firebase Blaze Plan). Berikut perbandingan objektif 3 opsi arsitektur untuk deployment **Vercel / Firebase** dengan biaya **Rp 0**:
-
 | Aspek | **Opsi A: Vercel + Supabase + Gemini AI Studio** *(DIREKOMENDASIKAN)* | **Opsi B: Firebase Hosting + Supabase + Gemini AI Studio** *(Alternatif Hybrid)* | **Opsi C: Full Firebase (Hosting + Firestore + Storage + Functions)** |
 | :--- | :--- | :--- | :--- |
 | **Biaya Hackathon & Pilot** | **Rp 0 / $0** | **Rp 0 / $0** | **Rp 0** *(dalam free quota)* |
-| **Butuh Kartu Kredit?** | **TIDAK** | **TIDAK** | **YA (Wajib Blaze Plan)** untuk Cloud Functions & default Cloud Storage |
-| **Kesesuaian Proposal Bab 7** | **100% Sesuai** (PostgreSQL / Supabase + Object Storage + Keluarga Gemini Flash) | **100% Sesuai** (PostgreSQL / Supabase + Object Storage + Keluarga Gemini Flash) | **Berbeda sebagian** (Firestore adalah NoSQL, bukan PostgreSQL relasional) |
-| **Tempat Eksekusi Server AI (Aman)** | Vercel Serverless Route Handlers (Next.js App Router) | Supabase Edge Functions (Deno/TypeScript) | Firebase Cloud Functions (Node.js) |
-| **Kecepatan Pengembangan (1 Repo)** | **Tercepat** (Monolith Next.js: Frontend + Backend API dalam 1 repo & 1 perintah deploy) | Sedang (Frontend Vite di Firebase + Backend terpisah di Supabase Edge Functions) | Sedang (Setup emulator, rules Firestore, Functions, Blaze billing alert) |
-| **Risiko & Catatan Penting** | Supabase Free *auto-pause* jika 7 hari tanpa trafik; payload Vercel API maks. 4,5 MB (teratasi kompresi <300 KB). | Sama dengan Opsi A terkait Supabase 7-day pause; perlu kelola CORS antara `*.web.app` dan Supabase. | Risiko tagihan tak terduga jika ada loop read/write tanpa *budget alert* di Blaze. |
+| **Butuh Kartu Kredit?** | **TIDAK** | **TIDAK** | **YA (Wajib Blaze Plan)** untuk Cloud Functions & default Storage |
+| **Kesesuaian Proposal Bab 7** | **100% Sesuai** (PostgreSQL / Supabase + Object Storage + Keluarga Gemini Flash) | **100% Sesuai** (PostgreSQL / Supabase + Object Storage + Keluarga Gemini Flash) | **Berbeda sebagian** (Firestore adalah NoSQL, bukan PostgreSQL) |
+| **Tempat Eksekusi Server AI** | Vercel Serverless Route Handlers (Next.js App Router) | Supabase Edge Functions (Deno/TypeScript) | Firebase Cloud Functions (Node.js) |
+| **Kecepatan Pengembangan** | **Tercepat** (1 repo fullstack Next.js, 1 perintah deploy) | Sedang (Frontend Vite + Backend Edge Functions terpisah) | Sedang (Setup emulator, rules, Blaze billing alert) |
+| **Kesiapan Multi-Foto 5 Shot** | Aman (~1 MB total vs limit body 4,5 MB Vercel) | Aman | Aman (tapi butuh Blaze) |
 
-> **Keputusan Arsitektur Utama:** Gunakan **Opsi A (Vercel Hobby + Supabase Free + Google AI Studio Free)** sebagai stack utama karena **100% sesuai proposal, biaya Rp 0 tanpa kartu kredit, satu repositori fullstack (Next.js), dan tercepat untuk Final Day Build Session**.  
-> Apabila juri atau tim secara khusus ingin URL/hosting di **Firebase**, gunakan **Opsi B (Firebase Hosting Spark + Vite React + Supabase Edge Functions)** agar tetap **Rp 0 tanpa kartu kredit** sambil mempertahankan PostgreSQL/Supabase.
+> **Keputusan Infrastruktur (Final):** Gunakan **Opsi A (Vercel Hobby + Supabase Free + Google AI Studio Free)**. Batas egress 2 GB Supabase Free dan keterbukaan URL prototipe telah disepakati tidak menjadi hambatan pada tahap pengujian maupun kompetisi STACK 2026.
 
 ---
 
-### 5.2 Evaluasi & Pemilihan Model AI Vision + Pointing (Pengganti Gemini 2.5 Flash/Lite)
+### 5.2 Evaluasi & Penyeragaman Model AI Vision + Pointing (Pasca-Deprekasi 1 Des 2026)
 
-Karena `gemini-2.5-flash` dideprekasi & otomatis dialihkan mulai **1 Desember 2026** (serta `gemini-2.5-flash-lite` dibatasi untuk proyek baru), berikut evaluasi objektif kandidat model AI yang mampu **melihat kerusakan fisik pada foto (tembok/atap/sanitasi/listrik), menandai titik/area kerusakan (*visual pointing / bounding box*), serta memberi poin keparahan (`1–5`)** dengan biaya **Rp 0**:
-
-| Model / Penyedia | Biaya & Syarat CC | Deteksi Kerusakan & Poin (`1–5`) | Visual Pointing & Bounding Box (`[y,x]` / `box_2d`) | Structured JSON | Putusan untuk SCOPE |
+| Model / Penyedia | Biaya & Syarat CC | Multi-Foto (5 gambar / 1 call) & Poin (`1–5`) | Visual Pointing & Bounding Box (`photo_index` + `box_2d`) | Structured JSON | Peran di SCOPE |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| **`gemini-3.8-flash`** *(Google AI Studio)* | **Rp 0 Free Tier** (Tanpa CC) | **Sangat Baik** | **Terbaik (Presisi Tinggi)** — native grid `0–1000`, minim *box drift* | **Native & Ketat** | **PILIHAN UTAMA (Primary)** — Terbaik untuk menandai titik kerusakan tembok/atap + poin skor, gratis, selaras ekosistem GDG ITB. |
-| **`gemini-3.5-flash-lite`** *(Google AI Studio)* | **Rp 0 Free Tier** (Tanpa CC) | **Baik** | **Cukup (Coarse Box)** — bisa keluar `box_2d`, tapi batas kotak lebih longgar dibanding 3.8 Flash | **Native & Ketat** | **FALLBACK #1 (Wajib)** — Pengganti resmi `2.5-flash`, sangat cepat & kuota lega saat traffic ramai/demo. |
-| **`meta-llama/llama-4-scout-17b-16e-instruct`** *(Groq API)* | **Rp 0 Free Tier** (Tanpa CC) | **Baik** | **Lemah** — tidak terlatih khusus untuk koordinat bounding box presisi | **JSON Mode** | **FALLBACK #2 (Opsional)** — Cadangan lintas penyedia tercepat (LPU) bila Google AI Studio terkena rate limit harian. |
-| **`gemma-4` multimodal** *(Google AI Studio)* | **Rp 0 Free Tier** (Tanpa CC) | Cukup–Baik | Terbatas | Cukup | Alternatif open-weight satu API key dengan Gemini, namun kalah presisi dari 3.8 Flash. |
-| **Kimi (`Kimi K2.5` / `Kimi-VL`)** *(Moonshot AI)* | **Berbayar** (API resmi wajib top-up ~$1–5, tanpa free tier permanen) | Sangat Baik | Baik (visual grounding) | Baik | **Tidak Direkomendasikan untuk Rp 0** — API resmi tidak gratis; endpoint `:free` di aggregator pihak ketiga sering putus/rotasi. |
-| **Nous Hermes (`Hermes 3` / `Hermes Agent`)** | Tidak ada API gratis resmi (hanya open-weights / aggregator fluktuatif) | Fokus teks/agentic *(bukan spesialis vision bounding box)* | **Tidak Native** *(Hermes Agent hanya framework wrapper)* | Baik (tool-calling) | **Tidak Cocok sebagai Vision Engine** — Lebih tepat untuk orkestrasi teks/agent daripada deteksi visual & pointing kerusakan bangunan. |
-| **`openrouter/free` Router** *(OpenRouter)* | **Rp 0** (Tanpa CC) | Bervariasi *(model rotasi otomatis)* | Tidak konsisten antar model | Bervariasi | Kurang stabil untuk demo penjurian karena model di balik router berubah-ubah. |
-
-> **Kesimpulan Model AI:** Tetap gunakan ekosistem **Google AI Studio Free Tier (`@google/genai`)** dengan konfigurasi **2-lapis dalam 1 API key gratis**:
-> - **Utama:** `gemini-3.8-flash` (akurasi tertinggi untuk *detect + point/box + score* kerusakan).
-> - **Fallback Cepat:** `gemini-3.5-flash-lite` (otomatis aktif saat limit/timeout, atau bisa dipilih sebagai primary lewat env var jika mengutamakan kecepatan & hemat kuota).
-> - **Cadangan Lintas Provider (Opsional):** `meta-llama/llama-4-scout-17b-16e-instruct` via Groq Free Tier (Rp 0 tanpa CC) khusus untuk *scoring & checklist*.
+| **`gemini-3.8-flash`** *(Google AI Studio)* | **Rp 0 Free Tier** (Tanpa CC) | **Sangat Baik** | **Terbaik (Presisi Tinggi)** — grid `0–1000`, minim *box drift* | **Native & Ketat** | **Default Primary** *(verifikasi ID aktif di akun AI Studio tim sebelum Fase 2)* |
+| **`gemini-3.5-flash-lite`** *(Google AI Studio)* | **Rp 0 Free Tier** (Tanpa CC) | **Baik & Sangat Cepat** | **Cukup (Coarse Box)** | **Native & Ketat** | **Fallback #1 Wajib** *(atau Primary tunggal jika tim memilih kecepatan maksimum & 1 ID model seragam)* |
+| **`meta-llama/llama-4-scout-17b-16e-instruct`** *(Groq)* | **Rp 0 Free Tier** (Tanpa CC) | **Baik** *(dukung maks. 5 gambar/request)* | **Lemah** | **JSON Mode** | **Fallback #2 Opsional** — cadangan scoring & checklist lintas penyedia |
+| **Kimi (`K2.5` / `Kimi-VL`)** *(Moonshot)* | **Berbayar** (wajib top-up, tanpa free tier permanen) | Sangat Baik | Baik | Baik | Tidak dipakai (melanggar target Rp 0) |
+| **Nous Hermes (`Hermes 3` / `Hermes Agent`)** | Tidak ada API gratis resmi | Fokus teks/agentic | **Tidak Native** | Baik | Tidak cocok sebagai vision engine utama |
 
 ---
 
 ### 5.3 Rincian Stack Terpilih (Opsi A — Rp 0 Fullstack)
 
-| Lapisan | Teknologi & Pustaka | Alasan Pemilihan | Batas Free Tier & Cukupan Pilot |
+| Lapisan | Teknologi & Pustaka | Alasan Pemilihan | Batas Free Tier & Cukupan |
 | :--- | :--- | :--- | :--- |
-| **Framework Fullstack** | **Next.js 15 (App Router)** + **TypeScript** | Menyatukan UI *mobile-first* dan API server-side aman (proxy Gemini & DB) dalam 1 proyek; *zero-config deploy* ke Vercel. | Vercel Hobby: 100 GB bandwidth/bln, 1 jt invocation/bln, HTTPS otomatis. |
-| **Styling & UI** | **Tailwind CSS v4** + **shadcn/ui** + **Lucide React** | Komponen aksesibel siap pakai (slider bobot, modal inspeksi, badge, overlay pin SVG, timeline), bundel sangat ringan. | Open-source (Rp 0). |
-| **Kompresi Foto Client** | **browser-image-compression** (atau Canvas API native) | Mengompres foto 3–5 MB menjadi <300 KB langsung di HP sebelum diunggah; aman dari batas 4,5 MB Vercel & hemat kuota HP daerah. | Berjalan 100% di browser klien (Rp 0). |
-| **Validasi & Form** | **Zod** + **React Hook Form** | Skema validasi tunggal untuk frontend & backend API; mencegah data cacat masuk ke database. | Open-source (Rp 0). |
-| **Peta Interaktif (Opsional)** | **Leaflet** (`react-leaflet`) + **OpenStreetMap Tiles** | **Hindari Google Maps API** (butuh kartu kredit & billing); OSM + Leaflet 100% gratis tanpa API key. | Gratis (wajib cantumkan atribusi OSM). |
-| **Database Relasional** | **Supabase PostgreSQL** | Sesuai Bab 7.2 proposal; mendukung relasi `schools → reports → status_history`, penyimpanan JSONB koordinat deteksi AI, agregasi KPI SQL, dan *Row Level Security*. | 500 MB DB (~100.000+ baris laporan), 2 proyek aktif gratis. |
-| **Object Storage** | **Supabase Storage** | Satu dashboard dengan PostgreSQL untuk menyimpan foto kerusakan terkompresi via *public/signed URL*. | 1 GB storage (~3.500–5.000 foto @200–300 KB), 2 GB egress/bln. |
-| **AI Multimodal & Pointing** | **Google Gemini 3.8 Flash** (utama) + **Gemini 3.5 Flash-Lite** (fallback) via SDK **`@google/genai`** *(+ opsional Groq Llama 4 Scout)* | Migrasi resmi pasca-deprekasi 2.5 Flash (1 Des 2026); mendukung input gambar + *2D Bounding Box/Pointing* + *Structured JSON Output* tanpa biaya pelatihan model. | Google AI Studio Free Tier: Rp 0 tanpa kartu kredit (patuhi batas RPM/RPD + caching DB). |
-| **Hosting & CI/CD** | **Vercel (Hobby Plan)** terhubung GitHub | Auto-deploy setiap push, *Preview URL* untuk uji coba di HP panitia/tim, SSL otomatis untuk Geolocation API. | Rp 0 (khusus non-komersial/hackathon/edukasi). |
+| **Framework Fullstack** | **Next.js 15 (App Router)** + **TypeScript** | UI *mobile-first* + Server Route Handlers aman dalam 1 repo; auto-deploy Vercel. | Vercel Hobby: 100 GB bandwidth/bln, HTTPS otomatis. |
+| **Styling & UI** | **Tailwind CSS v4** + **shadcn/ui** + **Lucide React** | Komponen aksesibel, slider guardrails bobot, galeri multi-foto + overlay SVG, timeline. | Open-source (Rp 0). |
+| **Kompresi & Privasi Foto Klien** | **`browser-image-compression`** + HTML5 **`<canvas>`** *(kuas blur manual)* + **`@mediapipe/tasks-vision`** *(Face Detector JS — sangat disarankan)* | Kompres 1–5 foto ke **≤ 200 KB/foto** + deteksi & sensor wajah langsung di browser sebelum menyentuh server/AI eksternal. | 100% di sisi klien (Rp 0). |
+| **Validasi & Form** | **Zod** + **React Hook Form** | Skema validasi tunggal FE & API (multi-foto, `affected_students <= student_count`, *weight guardrails*). | Open-source (Rp 0). |
+| **Peta Interaktif (Opsional)** | **Leaflet** (`react-leaflet`) + **OpenStreetMap** | 100% gratis tanpa kartu kredit/API key Google Maps. | Gratis (cantumkan atribusi OSM). |
+| **Database & Storage** | **Supabase PostgreSQL** + **Supabase Storage** | Relasional + JSONB (`photos_json`, `ai_detections_json`) + bucket `report-photos` & `completion-photos`. | 500 MB DB, 1 GB Storage (~5.000 foto @200 KB), 2 GB egress/bln *(disepakati cukup untuk kompetisi/testing)*. |
+| **AI Multimodal & Pointing** | **`@google/genai`** (`GEMINI_PRIMARY_MODEL` → `GEMINI_FALLBACK_MODEL`) *(+ opsional Groq)* | 1x panggilan multimodal hingga 5 foto + *Structured JSON Output* + `photo_index` & koordinat `0–1000`. | Google AI Studio Free Tier: Rp 0 tanpa kartu kredit. |
 
-### 5.4 Estimasi Biaya & Mitigasi Jebakan Free Tier
+### 5.4 Estimasi Biaya & Mitigasi Jebakan *Free Tier* (Terselaraskan)
 
-| Komponen | Estimasi Pemakaian Hackathon + Pilot 1 Kabupaten (300 laporan/bln) | Biaya Bulanan | Potensi Jebakan & Mitigasi |
+| Komponen | Estimasi Pemakaian Kompetisi & Pilot | Biaya | Jebakan & Mitigasi Aktual |
 | :--- | :--- | :---: | :--- |
-| Vercel Hobby | ~5–10 GB transfer, ~20.000 API calls | **Rp 0** | **Limit body 4,5 MB:** Unggah foto langsung ke Supabase Storage (atau kirim hasil kompresi <300 KB). **Timeout fungsi:** Set `maxDuration = 30` pada route `/api/reports` & `/api/ai/triage`. |
-| Supabase Free | ~15 MB DB, ~90 MB foto Storage | **Rp 0** | **Auto-pause 7 hari idle:** Pastikan ada aktivitas/ping ringan sebelum hari penjurian & cek status proyek H-1 demo. |
-| Google AI Studio (`gemini-3.8-flash` / `gemini-3.5-flash-lite`) | ~300–500 panggilan inferensi (1x per laporan baru) | **Rp 0** | **Rate limit RPM/RPD & Privasi Free Tier:** Cache hasil AI + koordinat deteksi di PostgreSQL, otomatis fallback dari `3.8-flash` → `3.5-flash-lite` → opsional Groq / manual, dan jangan kirim foto wajah siswa. |
-| Leaflet + OpenStreetMap | Peta tampilan publik & verifikator | **Rp 0** | Cantumkan atribusi `© OpenStreetMap contributors`; hindari tile scraping massal. |
-| **TOTAL BIAYA** | **Full Prototype + Pilot 1 Kabupaten/Kota** | **Rp 0 / bulan** | *Skalabilitas masa depan:* Next.js + PostgreSQL portabel 100% ke server Pemda/Kominfo atau Google Cloud Run via Docker tanpa *vendor lock-in*. |
+| Vercel Hobby | ~5–10 GB transfer, ~20.000 API calls | **Rp 0** | **Limit body 4,5 MB:** Kompres klien `≤ 200 KB/foto` (5 foto ≈ 1 MB). **Timeout:** Set `maxDuration = 30` pada `POST /api/reports` & `/retriage` (SLA multi-foto ≤ 15 detik). |
+| Supabase Free | ~15 MB DB, ~100–250 MB foto | **Rp 0** | **Auto-pause 7 hari idle:** Cek status proyek H-1 penjurian / ping berkala. **Egress 2 GB:** Disepakati cukup untuk pengujian & kompetisi. |
+| Google AI Studio Free Tier | ~1 panggilan per laporan (multi-foto digabung 1 call) | **Rp 0** | **Privasi Wajah Free Tier (Terselaraskan):** (1) *Jalur Paling Aman:* Deteksi wajah **client-side** (MediaPipe JS) + kuas blur `<canvas>` mencegah foto berwajah terkirim ke server AI. (2) *Jalur Lapis 2 (Server):* Apabila wajah belum tersensor tetap lolos ke server, AI menolak permintaan (`HTTP 422`) sebelum foto disimpan ke penyimpanan publik/DB. **Rate Limit:** Cache hasil di DB + fallback model otomatis. |
+| Leaflet + OpenStreetMap | Peta sebaran publik & verifikator | **Rp 0** | Cantumkan atribusi `© OpenStreetMap contributors`. |
+| **TOTAL BIAYA** | **Full Prototype + Pengujian + Demo STACK 2026** | **Rp 0 / bulan** | Portabel ke server Pemda/Kominfo atau Cloud Run via Docker di masa depan. |
 
 ---
 
 ## 6. Arsitektur Sistem & Alur Data
 
-### 6.1 Diagram Arsitektur Sistem (Opsi A — Vercel + Supabase + Gemini)
+### 6.1 Diagram Arsitektur Sistem (Opsi A — Multi-Foto & Privasi 3 Lapis)
 
 ```mermaid
 flowchart TB
-    subgraph Client["Peramban Pengguna (Mobile-First PWA/Web)"]
+    subgraph Client["Peramban Pengguna (Mobile-First Web)"]
         UI["Next.js React UI + 1-Click Role Switcher"]
-        COMP["Client Image Compression (Max 1280px, <300KB)"]
-        GEO["Browser Geolocation API (navigator.geolocation)"]
-        OVL["SVG Damage Overlay (Box & Point Pins 0-1000)"]
-        MAP["Leaflet + OpenStreetMap (Opsional)"]
+        PRIV["Lapis 1 Privasi: MediaPipe Face Check + Kuas Blur Canvas + Dialog Konfirmasi"]
+        COMP["Kompresi Multi-Foto (1-5 Foto, <=200KB/foto, Total ~1MB)"]
+        GEO["Browser Geolocation API (Soft Guardrail 500m)"]
+        OVL["SVG Damage Overlay Multi-Foto (photo_index + Box/Point 0-1000)"]
     end
 
     subgraph Vercel["Vercel Hobby (HTTPS Server-Side)"]
-        API_REP["API: /api/reports & /api/schools"]
-        API_AI["AI Router (lib/ai-triage.ts — Primary & Fallback)"]
-        API_VER["API: /api/reports/[id]/verify & /api/weights"]
-        API_PUB["API: /api/public/reports & /api/kpi"]
-        ENGINE["Shared Priority Engine (lib/scoring.ts + lib/geo.ts)"]
+        API_REP["POST /api/reports (Anti-Spam 409 + Privasi Reject 422 + Haversine)"]
+        API_AI["AI Router (lib/ai-triage.ts — 1 Call utk Maks 5 Foto)"]
+        API_VER["PATCH /verify (Override K, B, Siswa, Tunggu + 3T Tier) & PUT /weights"]
+        API_PUB["GET /api/public/reports (Pisah Verified vs Submitted) & /api/kpi"]
+        ENGINE["Deterministic Engine (lib/scoring.ts + lib/geo.ts)"]
     end
 
     subgraph Supabase["Supabase Free Tier"]
-        PG[("PostgreSQL Database")]
-        ST["Supabase Object Storage (Bucket: report-photos)"]
+        PG[("PostgreSQL (schools, reports, status_history, weight_history)")]
+        ST["Supabase Storage (Hanya Simpan Jika Lolos Privasi)"]
     end
 
     subgraph AIProviders["AI Inference Free Tier (Rp 0)"]
-        GEM1["Primary: Gemini 3.8 Flash (Vision + Spatial Pointing)"]
-        GEM2["Fallback #1: Gemini 3.5 Flash-Lite (Fast Vision)"]
+        GEM1["Primary: GEMINI_PRIMARY_MODEL (Default: gemini-3.8-flash)"]
+        GEM2["Fallback #1: GEMINI_FALLBACK_MODEL (gemini-3.5-flash-lite)"]
         GROQ["Fallback #2 Opsional: Groq Llama 4 Scout"]
     end
 
-    UI --> COMP
-    UI --> GEO
+    UI --> PRIV --> COMP -->|"1-5 Foto (<=1MB) + Attestation"| API_REP
+    UI --> GEO -->|"lat, lng"| API_REP
     UI --> OVL
-    UI --> MAP
-    COMP -->|"Foto <= 300KB"| API_REP
-    GEO -->|"lat, lng"| API_REP
     UI --> API_VER
     UI --> API_PUB
 
     API_REP --> ENGINE
     API_VER --> ENGINE
-    API_REP -->|"Simpan Foto"| ST
-    API_REP -->|"Panggil Triase"| API_AI
-    API_AI -->|"1. Utama"| GEM1
-    API_AI -.->|"2. Jika Limit/Timeout"| GEM2
-    API_AI -.->|"3. Cadangan Scoring"| GROQ
-    GEM1 -->|"K, B, Confidence, Detections (box/point), Checklist"| API_AI
+    API_REP -->|"1. Cek Privasi & Triase Dulu"| API_AI
+    API_AI --> GEM1
+    API_AI -.->|"Fallback"| GEM2
+    API_AI -.->|"Fallback"| GROQ
+    API_REP -->|"2. Upload Hanya Jika Lolos 422"| ST
     API_REP --> PG
     API_VER --> PG
     API_PUB --> PG
 ```
 
-### 6.2 Diagram Urutan Alur End-to-End (Pelaporan → Triase & Pointing AI → Verifikasi → Publik)
+### 6.2 Diagram Urutan Alur End-to-End (Multi-Foto, Reject Privasi & Verifikasi Berjenjang)
 
 ```mermaid
 sequenceDiagram
     actor KS as Kepala Sekolah
-    participant FE as Web App (Mobile Browser)
+    participant FE as Web App (Canvas Blur + MediaPipe)
     participant API as Next.js API (Vercel)
+    participant AI as Gemini 3.x (1 Call / Maks 5 Foto)
     participant ST as Supabase Storage
-    participant AI as Gemini 3.8 Flash / 3.5 Flash-Lite
     participant DB as Supabase PostgreSQL
-    actor ADM as Verifikator Dinas
-    actor PUB as Publik
+    actor ADM as Verifikator (Korwil 3T / Dinas)
+    actor PUB as Publik (Social Auditing)
 
-    KS->>FE: Pilih SD, kategori, deskripsi, foto
-    FE->>FE: Kompresi foto (<300KB) & ambil GPS (navigator.geolocation)
-    FE->>API: POST /api/reports (multipart/form-data)
-    API->>DB: Ambil koordinat NPSN sekolah & bobot aktif
-    API->>API: Hitung jarak Haversine (<=500m terverifikasi / >500m flag wajib survei)
-    API->>ST: Upload foto terkompresi
-    ST-->>API: photo_url
-    API->>AI: Kirim foto + kategori + rubrik PUPR (Structured JSON + Spatial 0-1000)
-    alt Primary (Gemini 3.8 Flash) Sukses
-        AI-->>API: JSON (K, B, confidence, damage_detections [box_2d, point_2d, severity_point], checklist)
-    else Fallback #1 (Gemini 3.5 Flash-Lite) / #2 (Groq) / Manual
-        API->>API: Retry otomatis ke fallback model atau ai_status = fallback_manual
+    KS->>FE: Pilih SD, kategori, klaim siswa/tunggu, unggah Foto #1 Wide + #2-5 Detail
+    FE->>FE: Lapis 1: MediaPipe cek wajah -> Kuas blur manual -> Kompres <=200KB/foto
+    KS->>FE: Lapis 3: Konfirmasi dialog validitas & privasi wajah
+    FE->>API: POST /api/reports (maks 5 foto ~1MB + GPS)
+    API->>DB: Cek anti-spam (laporan aktif kategori sama?) & validasi affected_students <= student_count
+    alt Duplikat Aktif
+        API-->>FE: HTTP 409 Conflict (Laporan kategori ini masih diproses)
     end
-    API->>API: Hitung skor awal & cek confidence < 0.70
-    API->>DB: Simpan reports + ai_detections_json + status_history (Terkirim)
-    API-->>FE: Konfirmasi laporan + overlay titik/kotak kerusakan pada foto
+    API->>AI: Kirim 1-5 foto dalam 1 call (Cek Wajah + Pointing photo_index + Indikasi K, B)
+    alt Lapis 2: Terdeteksi Wajah Belum Tersensor
+        AI-->>API: contains_identifiable_person = true (flagged_photo_indices)
+        API-->>FE: HTTP 422 Rejected (Sebutkan nomor foto — TIDAK disimpan ke Storage/DB)
+    else Lolos Privasi
+        AI-->>API: JSON (K, B, confidence, damage_detections + photo_index, checklist)
+        API->>ST: Upload 1-5 foto terkompresi
+        ST-->>API: photos_json (array URL + shot_type)
+        API->>DB: Simpan reports + status_history (Terkirim)
+        API-->>FE: Sukses + pratinjau overlay titik kerusakan per foto
+    end
 
-    ADM->>API: PATCH /api/reports/:id/verify (konfirmasi/override K, B, checklist)
-    API->>API: Hitung ulang Skor Prioritas, Safety Fast-Track (B=5), AI-Officer Agreement
-    API->>DB: Update reports + tambah status_history (Terverifikasi)
-    API-->>ADM: Antrean peringkat & KPI terbarui
+    ADM->>API: PATCH /api/reports/:id/verify (Override K, B, siswa, tunggu + verification_tier)
+    API->>API: Hitung Skor Prioritas, Fast-Track (B=5), ai_officer_agreed (|dK|<=1)
+    API->>DB: Update reports (Terverifikasi) + status_history
+    API-->>ADM: Peringkat & KPI terbarui
 
-    PUB->>API: GET /api/public/reports (hanya kolom non-PII)
-    API->>DB: Query urutan (Fast-Track DESC, Skor DESC)
-    API-->>PUB: Daftar peringkat + Kartu Penjelasan + Linimasa 5 Status
+    PUB->>API: GET /api/public/reports
+    API->>DB: Ambil Tab Verified (peringkat resmi) & Tab Submitted (terpisah)
+    API-->>PUB: Daftar peringkat + galeri foto terbuka + kartu penjelasan + linimasa 5 status
 ```
 
 ---
@@ -361,6 +361,7 @@ sequenceDiagram
 erDiagram
     schools ||--o{ reports : "memiliki"
     reports ||--o{ report_status_history : "mencatat"
+    priority_weights ||--o{ priority_weight_history : "diaudit_oleh"
 
     schools {
         uuid id PK
@@ -372,6 +373,7 @@ erDiagram
         double longitude
         int student_count
         varchar student_count_source
+        boolean is_remote_3t
         timestamptz updated_at
     }
 
@@ -385,6 +387,18 @@ erDiagram
         timestamptz updated_at
     }
 
+    priority_weight_history {
+        uuid id PK
+        int weight_config_id FK
+        numeric w_damage
+        numeric w_safety
+        numeric w_students
+        numeric w_waiting
+        varchar changed_by_role
+        text reason
+        timestamptz created_at
+    }
+
     reports {
         uuid id PK
         varchar report_code UK
@@ -394,13 +408,15 @@ erDiagram
         text description
         int affected_students
         int existing_wait_months
-        text photo_url
-        int photo_size_kb
+        jsonb photos_json
+        jsonb completion_photos_json
+        timestamptz privacy_attested_at
         double reported_lat
         double reported_lng
         int distance_from_school_m
         boolean location_verified
         boolean needs_field_verification
+        varchar verification_tier
         varchar ai_status
         varchar ai_model_used
         varchar ai_severity
@@ -411,7 +427,6 @@ erDiagram
         jsonb ai_detections_json
         jsonb ai_checklist_json
         boolean ai_needs_manual_review
-        boolean ai_privacy_flag
         smallint final_k
         smallint final_b
         smallint score_d
@@ -439,43 +454,71 @@ erDiagram
 ```
 
 ### 7.2 Aturan Skema & Integritas Data Penting
-- `priority_weights` menggunakan 1 baris aktif (`id = 1`) dengan constraint `CHECK (ROUND(w_damage + w_safety + w_students + w_waiting, 2) = 1.00)`.
-- `reports.category` dibatasi `CHECK (category IN ('atap', 'sanitasi', 'kelistrikan'))`.
-- `reports.damage_scope` dibatasi `CHECK (damage_scope IN ('ruang_tertentu', 'fasilitas_bersama', 'seluruh_sekolah'))`, dan validasi server menjamin `1 <= reports.affected_students <= schools.student_count`.
-- `reports.status` dibatasi `CHECK (status IN ('submitted', 'verified', 'budgeted', 'in_progress', 'completed'))`.
-- `effective_k = COALESCE(final_k, ai_recommended_k, 1)` dan `effective_b = COALESCE(final_b, ai_recommended_b, 1)` dipakai untuk menghitung `priority_score`, sedangkan **`is_safety_fast_track` bernilai `true` secara resmi saat `final_b = 5`** (terkonfirmasi petugas).
-- Nilai `total_waiting_months` dihitung dari `existing_wait_months + bulan_sejak(created_at)` sehingga data historis pilot (mis. menunggu 14 bulan) dan laporan baru terukur akurat pada rubrik `T`.
+- **`schools.is_remote_3t`:** Penanda wilayah 3T berbasis profil NPSN (default `false`); 1–2 sekolah pada `seed.sql` diset `true`.
+- **`reports.photos_json` (`JSONB`):** Menggantikan kolom tunggal `photo_url`. Format array **1–5 objek**:
+  ```json
+  [
+    { "index": 0, "url": "https://.../wide.webp", "size_kb": 172, "shot_type": "wide_shot" },
+    { "index": 1, "url": "https://.../detail-1.webp", "size_kb": 158, "shot_type": "damage_detail" }
+  ]
+  ```
+- **`reports.completion_photos_json` (`JSONB`, opsional hingga `completed`):** Menyimpan bukti foto pasca-perbaikan (`[{ "index": 0, "url": "...", "size_kb": 165 }]`) sebelum status ditandai `completed`.
+- **`reports.verification_tier`:** `CHECK (verification_tier IN ('dinas_kabupaten', 'korwil_3t'))` (nullable sebelum diverifikasi).
+- **`priority_weights` Constraints (Weight Guardrails):**
+  - `CHECK (ROUND(w_damage + w_safety + w_students + w_waiting, 2) = 1.00)`
+  - `CHECK (w_damage >= 0.25 AND w_safety >= 0.25 AND (w_damage + w_safety) >= 0.60)`
+  - `CHECK (w_students BETWEEN 0.05 AND 0.25 AND w_waiting BETWEEN 0.05 AND 0.25)`
+- **Partial Unique Index Anti-Spam (Opsional/Direkomendasikan di PostgreSQL):**
+  - `CREATE UNIQUE INDEX uq_active_report_per_school_category ON reports (school_id, category) WHERE status IN ('submitted', 'verified');`
+  - Menjamin di level database maupun API bahwa 1 sekolah tidak bisa melakukan spam/"gacha" skor AI pada kategori kerusakan yang masih aktif.
+- **Pemisahan Peringkat & `ai_officer_agreed`:**
+  - Peringkat resmi publik **hanya** memeringkatkan `status IN ('verified', 'budgeted', 'in_progress', 'completed')` dengan `final_k` & `final_b`.
+  - `ai_officer_agreed` dihitung deterministik saat verifikasi: `ABS(final_k - ai_recommended_k) <= 1`.
 
 ---
 
-## 8. Kontrak API & Skema AI Gemini 3.8 Flash / 3.5 Flash-Lite
+## 8. Kontrak API & Skema AI Multi-Foto
 
 ### 8.1 Daftar Endpoint REST API (Next.js Route Handlers)
 
-| Method | Endpoint | Peran | Fungsi Utama |
+| Method | Endpoint | Peran Diizinkan | Fungsi Utama |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/schools` | Semua | Daftar 6–8 SD negeri percontohan beserta koordinat & jumlah siswa. |
-| `PATCH` | `/api/schools/[id]` | Kepala Sekolah / Admin | Penyesuaian manual `student_count` (jika data Dapodik belum tersedia). |
-| `GET` | `/api/reports` | Admin / Kepala Sekolah | Daftar seluruh laporan terurut dinamis + filter kategori/status/flag. |
-| `POST` | `/api/reports` | Kepala Sekolah | Terima laporan + foto terkompresi, validasi GPS Haversine, unggah ke Storage, panggil AI Router (`gemini-3.8-flash` → fallback `gemini-3.5-flash-lite`), simpan DB + koordinat deteksi + status `submitted`. |
-| `GET` | `/api/reports/[id]` | Semua | Detail laporan lengkap + `ai_detections_json` + `status_history` (mode publik otomatis menyensor kolom sensitif). |
-| `POST` | `/api/reports/[id]/retriage` | Admin | Ulangi pemanggilan AI apabila sebelumnya terkena fallback manual. |
-| `PATCH` | `/api/reports/[id]/verify` | Admin / Verifikator | Konfirmasi/override `final_k` (1–5), `final_b` (1–5), progres checklist, catatan petugas, set status `verified`, hitung ulang skor & `ai_officer_agreed`. |
-| `PATCH` | `/api/reports/[id]/status` | Admin | Transisi status (`budgeted` / `in_progress` / `completed`) + simpan timestamp ke `report_status_history`. |
-| `GET` / `PUT` | `/api/weights` | Admin (GET: Semua) | Baca/ubah bobot `(w₁, w₂, w₃, w₄)` (validasi total = `1.00`) + kalkulasi ulang `priority_score` seluruh laporan aktif. |
-| `GET` | `/api/public/reports` | Publik | Endpoint ramah privasi: hanya data fasilitas, jumlah siswa agregat, breakdown skor, kartu penjelasan, dan linimasa 5 status. |
-| `GET` | `/api/kpi` | Admin | Agregasi 3 KPI: Verification Lead Time, AI–Officer Agreement Rate, Report Completeness Rate. |
+| `GET` | `/api/schools` | Semua | Daftar 6–8 SD negeri percontohan beserta koordinat, `student_count`, dan `is_remote_3t`. |
+| `PATCH` | `/api/schools/[id]` | **Khusus Admin Dinas** | Pemutakhiran manual `student_count`, koordinat NPSN, atau flag `is_remote_3t` (**ditolak bagi Kepala Sekolah**). |
+| `GET` | `/api/reports` | Admin / Kepala Sekolah | Daftar laporan + filter kategori/status/flag lokasi/`is_remote_3t`. |
+| `POST` | `/api/reports` | Kepala Sekolah | Validasi Zod + anti-spam (`409`) + batas siswa + Haversine + **1x call AI (maks 5 foto)** → tolak `422` jika ada wajah tak tersensor → upload ke Storage → simpan DB (`submitted`). |
+| `GET` | `/api/reports/[id]` | Semua | Detail laporan lengkap + `photos_json` + `ai_detections_json` (berindeks foto) + `status_history`. |
+| `POST` | `/api/reports/[id]/retriage` | Admin | Ulangi 1x panggilan AI multi-foto apabila sebelumnya terkena fallback manual. |
+| `PATCH` | `/api/reports/[id]/verify` | Admin / Verifikator | Konfirmasi/override `final_k`, `final_b`, **`affected_students`**, **`existing_wait_months`**, `verification_tier`, checklist, catatan → hitung ulang skor, Fast-Track, & `ai_officer_agreed` (`\|ΔK\| ≤ 1`) → status `verified`. |
+| `PATCH` | `/api/reports/[id]/status` | Admin | Transisi status (`budgeted` / `in_progress` / `completed` + unggah `completion_photos_json`) + tulis `report_status_history`. |
+| `GET` / `PUT` | `/api/weights` | `GET`: Semua, `PUT`: **Admin Dinas** | Baca/ubah bobot `(w₁–w₄)` sesuai guardrails + catat ke `priority_weight_history` + kalkulasi ulang skor seluruh laporan aktif. |
+| `GET` | `/api/public/reports` | Publik | Mengembalikan `{ verified_ranked: [...], pending_verification: [...] }` terpisah, foto kerusakan & foto selesai terbuka, tanpa data pribadi. |
+| `GET` | `/api/kpi` | Admin | Agregasi 3 KPI: Verification Lead Time (keseluruhan & 3T), AI–Officer Agreement Rate (`\|ΔK\| ≤ 1`), Report Completeness Rate. |
 
-### 8.2 Spesifikasi Structured JSON Output (`gemini-3.8-flash` & `gemini-3.5-flash-lite`)
-Gunakan SDK resmi `@google/genai` dengan `responseMimeType: "application/json"` dan skema ketat berikut (menghasilkan **poin skor keseluruhan + penandaan titik/kotak kerusakan** dalam 1 panggilan API):
+### 8.2 Spesifikasi *Structured JSON Output* (Multi-Foto 1 Call — `@google/genai`)
+Seluruh 1–5 foto dikirim dalam 1 payload `contents` berurutan (`Foto index 0 [wide_shot]`, `Foto index 1 [damage_detail]`, dst.) dengan skema ketat berikut:
 
 ```json
 {
   "type": "OBJECT",
   "properties": {
+    "contains_identifiable_person": {
+      "type": "BOOLEAN",
+      "description": "True jika pada salah satu foto terlihat wajah manusia/siswa yang belum disensor dan dapat dikenali."
+    },
+    "flagged_photo_indices": {
+      "type": "ARRAY",
+      "items": { "type": "INTEGER", "minimum": 0, "maximum": 4 },
+      "description": "Indeks foto (0-4) yang mengandung wajah belum tersensor; kosong jika aman."
+    },
+    "privacy_rejection_reason": {
+      "type": "STRING",
+      "description": "Alasan singkat Bahasa Indonesia jika contains_identifiable_person bernilai true; string kosong jika aman."
+    },
     "severity_label": {
       "type": "STRING",
-      "enum": ["Ringan", "Sedang", "Berat"]
+      "enum": ["Ringan", "Sedang", "Berat"],
+      "description": "Indikasi awal keparahan visual dipetakan ke kategori Permen PUPR No. 22/PRT/M/2018."
     },
     "recommended_k": {
       "type": "INTEGER",
@@ -493,16 +536,22 @@ Gunakan SDK resmi `@google/genai` dengan `responseMimeType: "application/json"` 
     },
     "hazard_summary": {
       "type": "STRING",
-      "description": "Ringkasan bahaya visual dalam 1-2 kalimat Bahasa Indonesia lugas."
+      "description": "Ringkasan bahaya visual lintas foto dalam 1-2 kalimat Bahasa Indonesia lugas."
     },
     "damage_detections": {
       "type": "ARRAY",
       "minItems": 0,
-      "maxItems": 5,
-      "description": "Daftar titik/area kerusakan yang terlihat pada foto (mis. retak tembok, atap lapuk, kabel terbuka).",
+      "maxItems": 8,
+      "description": "Daftar titik/area kerusakan yang terlihat di seluruh foto input.",
       "items": {
         "type": "OBJECT",
         "properties": {
+          "photo_index": {
+            "type": "INTEGER",
+            "minimum": 0,
+            "maximum": 4,
+            "description": "Indeks foto asal temuan ini (0 = foto pertama/wide shot, 1-4 = foto detail)."
+          },
           "label": {
             "type": "STRING",
             "description": "Nama cacat visual singkat dalam Bahasa Indonesia."
@@ -519,20 +568,19 @@ Gunakan SDK resmi `@google/genai` dengan `responseMimeType: "application/json"` 
             "minItems": 2,
             "maxItems": 2,
             "items": { "type": "INTEGER", "minimum": 0, "maximum": 1000 },
-            "description": "Koordinat titik pusat kerusakan [y, x] skala 0-1000 untuk pin penanda."
+            "description": "Koordinat titik pusat kerusakan [y, x] skala 0-1000."
           },
           "severity_point": {
             "type": "INTEGER",
             "minimum": 1,
-            "maximum": 5,
-            "description": "Poin keparahan lokal titik kerusakan (1=ringan, 5=kritis)."
+            "maximum": 5
           },
           "hazard_note": {
             "type": "STRING",
             "description": "Penjelasan singkat 1 kalimat risiko pada titik ini."
           }
         },
-        "required": ["label", "box_2d", "point_2d", "severity_point", "hazard_note"]
+        "required": ["photo_index", "label", "box_2d", "point_2d", "severity_point", "hazard_note"]
       }
     },
     "inspection_checklist": {
@@ -540,30 +588,23 @@ Gunakan SDK resmi `@google/genai` dengan `responseMimeType: "application/json"` 
       "minItems": 2,
       "maxItems": 3,
       "items": { "type": "STRING" },
-      "description": "2-3 butir daftar periksa inspeksi lapangan spesifik kondisi foto."
-    },
-    "contains_identifiable_person": {
-      "type": "BOOLEAN",
-      "description": "True jika terlihat wajah manusia/peserta didik yang dapat dikenali."
+      "description": "2-3 butir daftar periksa inspeksi lapangan spesifik kondisi visual."
     }
   },
   "required": [
+    "contains_identifiable_person",
+    "flagged_photo_indices",
+    "privacy_rejection_reason",
     "severity_label",
     "recommended_k",
     "recommended_b",
     "confidence_score",
     "hazard_summary",
     "damage_detections",
-    "inspection_checklist",
-    "contains_identifiable_person"
+    "inspection_checklist"
   ]
 }
 ```
-
-> **Konversi Koordinat ke UI Responsif (Tanpa Library Berat):**  
-> Karena `box_2d = [ymin, xmin, ymax, xmax]` dan `point_2d = [y, x]` ter-normalisasi `0–1000`, komponen React cukup memetakan langsung ke CSS/SVG persentase di atas elemen `<img>`:
-> - `top: ${ymin / 10}%`, `left: ${xmin / 10}%`, `height: ${(ymax - ymin) / 10}%`, `width: ${(xmax - xmin) / 10}%`
-> - Pin penanda titik: `top: ${y / 10}%`, `left: ${x / 10}%` (ditambah tooltip label + `severity_point/5`).
 
 ---
 
@@ -575,68 +616,76 @@ SCOPE/
 │   ├── app/
 │   │   ├── layout.tsx                  # Shell utama + Header + 1-Click Role Switcher
 │   │   ├── page.tsx                    # Redirect / Ringkasan Publik & Quick Switch
-│   │   ├── lapor/page.tsx              # Portal Pelaporan Kepala Sekolah (Mobile-First)
-│   │   ├── dinas/page.tsx              # Dasbor Admin Dinas, Panel Bobot, KPI & Verifikasi
-│   │   ├── publik/page.tsx             # Tampilan Transparansi Publik + Linimasa 5 Status
+│   │   ├── lapor/page.tsx              # Portal Pelaporan Multi-Foto Kepala Sekolah
+│   │   ├── dinas/page.tsx              # Dasbor Admin Dinas, Jalur 3T, Panel Bobot, KPI & Verifikasi
+│   │   ├── publik/page.tsx             # Tampilan Transparansi Publik (Tab Verified vs Pending)
 │   │   └── api/
 │   │       ├── schools/route.ts
-│   │       ├── schools/[id]/route.ts
-│   │       ├── reports/route.ts
+│   │       ├── schools/[id]/route.ts   # PATCH khusus Admin Dinas
+│   │       ├── reports/route.ts        # Anti-spam 409 + Privasi Reject 422 + Multi-foto
 │   │       ├── reports/[id]/route.ts
 │   │       ├── reports/[id]/verify/route.ts
 │   │       ├── reports/[id]/status/route.ts
 │   │       ├── reports/[id]/retriage/route.ts
-│   │       ├── weights/route.ts
-│   │       ├── public/reports/route.ts
+│   │       ├── weights/route.ts        # Guardrails bobot + priority_weight_history
+│   │       ├── public/reports/route.ts # Terpisah verified_ranked vs pending_verification
 │   │       └── kpi/route.ts
 │   ├── components/
 │   │   ├── RoleSwitcher.tsx            # Pengalih peran 1 klik (Sekolah / Dinas / Publik)
-│   │   ├── ReportForm.tsx              # Form + Kompresi Foto + Browser Geolocation
-│   │   ├── DamageOverlayImage.tsx      # Overlay SVG Bounding Box & Pin Titik Kerusakan (0-1000)
-│   │   ├── PriorityExplainCard.tsx     # Kartu Penjelasan Otomatis + Lencana Darurat
-│   │   ├── WeightConfigPanel.tsx       # Pengaturan Bobot Real-Time (Total = 100%)
-│   │   ├── VerificationDrawer.tsx      # Modal Inspeksi Checklist + Overlay Foto + Override K & B
-│   │   ├── StatusTimeline.tsx          # Linimasa 5 Status dengan Timestamp
+│   │   ├── ReportForm.tsx              # Form Multi-Foto (Wide + Detail) + Geolocation + Dialog Privasi
+│   │   ├── PhotoPrivacyEditor.tsx      # MediaPipe Client Face Check + Kuas Blur Canvas + Kompres <=200KB
+│   │   ├── DamageOverlayImage.tsx      # Galeri 1-5 Foto + Overlay SVG Box/Point terfilter photo_index
+│   │   ├── PriorityExplainCard.tsx     # Kartu Penjelasan Otomatis + Lencana Darurat & 3T
+│   │   ├── WeightConfigPanel.tsx       # Pengaturan Bobot Real-Time + Guardrails + Histori Audit
+│   │   ├── VerificationDrawer.tsx      # Modal Inspeksi Anti-Anchoring + Koreksi K, B, Siswa, Tunggu
+│   │   ├── StatusTimeline.tsx          # Linimasa 5 Status + Foto Pasca-Perbaikan
 │   │   └── KpiCards.tsx                # 3 Kartu KPI Evaluasi Pilot
 │   └── lib/
 │       ├── supabase.ts                 # Client server-side & storage helper
-│       ├── ai-triage.ts                # Router AI (@google/genai 3.8-flash → 3.5-flash-lite → opsional Groq)
-│       ├── scoring.ts                  # Pure functions: Rubrik D/T, Skor, Fast-Track, Explainability
-│       ├── geo.ts                      # Kalkulasi Haversine & ambang jarak 500m
+│       ├── ai-triage.ts                # Router AI (1 call maks 5 foto, env-driven model IDs + fallback)
+│       ├── scoring.ts                  # Pure functions: D/T, Skor, Fast-Track, |dK|<=1, Weight Guardrails
+│       ├── geo.ts                      # Kalkulasi Haversine & ambang soft guardrail 500m
 │       └── validators.ts               # Skema Zod bersama (FE & API)
 ├── supabase/
-│   ├── migrations/001_init_schema.sql  # DDL tabel, constraint, indeks
-│   └── seed.sql                        # 6-8 profil SD Negeri nyata + contoh laporan awal
-├── .env.example                        # Daftar env var tanpa rahasia
+│   ├── migrations/001_init_schema.sql  # DDL tabel, constraints, partial unique anti-spam
+│   └── seed.sql                        # 6-8 SD Negeri nyata (1-2 bertanda is_remote_3t=true) + laporan awal
+├── .env.example
 └── PRD.md
 ```
 
 ---
 
-## 10. Peta Jalan Implementasi (Selaras Ketentuan STACK 2026)
+## 10. Rencana Pengujian & Peta Jalan Implementasi (STACK 2026)
 
-### Fase 1 — Persiapan Pra-Final (Fondasi, Seeding & CRUD Inti)
-- [ ] Inisialisasi proyek Next.js (TypeScript + Tailwind + shadcn/ui) dan hubungkan deploy otomatis ke **Vercel Hobby**.
-- [ ] Buat proyek **Supabase Free**, jalankan migrasi SQL (`schools`, `priority_weights`, `reports`, `report_status_history`), dan buat bucket storage `report-photos`.
-- [ ] **Seeding Data Nyata:** Isi `seed.sql` dengan **6–8 profil SD negeri nyata** dari 1 kabupaten percontohan (Cianjur atau Pandeglang via `referensi.data.kemdikbud.go.id`: NPSN, koordinat, jumlah siswa) + 4–6 laporan awal dengan variasi lama tunggu (`T`) dan status agar dasbor langsung hidup.
-- [ ] Bangun `lib/scoring.ts` & `lib/geo.ts` lengkap dengan unit test rumus (termasuk verifikasi kasus contoh proposal: `K=5, B=5, D=4, T=4 → Skor 4,70/5,00`).
-- [ ] Bangun **1-Click Role Switcher**, **Portal Pelaporan Kepala Sekolah** (kompresi foto client + Geolocation Haversine + penyesuaian manual siswa), serta CRUD backend dan pencatatan transisi status berstempel waktu (`Terkirim → Terverifikasi → Dalam Perbaikan`).
+### 10.1 Skenario Pengujian 3 Daerah Sekolah (Simulasi Tanpa Perlu ke Lokasi 3T Sungguhan)
+Untuk memvalidasi seluruh jalur operasional secara realistis sebelum penjurian:
+1. **Skenario Sekolah 1 (Normal — Dalam Radius ≤ 500 m):** Pelaporan multi-foto (1 wide shot + 2 detail) dari dalam radius koordinat sekolah → `location_verified = true`, lolos privasi 3 lapis, triase AI ≤ 15 detik, verifikasi Dinas (`dinas_kabupaten`).
+2. **Skenario Sekolah 2 (Unggah Luar Radius > 500 m — Simulasi Cari Sinyal):** Pelaporan dari titik > 500 m → laporan tetap diterima dengan flag `needs_field_verification = true`, diuji juga penolakan **anti-spam (`HTTP 409`)** saat mengirim kategori sama dua kali dan penolakan **privasi (`HTTP 422`)** pada foto berwajah belum disensor.
+3. **Skenario Sekolah 3 (Sekolah Wilayah 3T — `is_remote_3t = true`):** Pelaporan menggunakan profil SD bertanda 3T → muncul lencana **`Jalur Verifikasi Berjenjang (3T)`** di Dasbor Dinas, diverifikasi Lapis 1 (`verification_tier = "korwil_3t"`) disertai koreksi klaim `existing_wait_months` & `affected_students` oleh petugas.
 
-### Fase 2 — Hari Final (*Final Day Build Session* — AI Pointing, Bobot Dinamis & E2E)
-- [ ] Integrasi langsung router inferensi multimodal **Google Gemini 3.8 Flash** (utama) + fallback **Gemini 3.5 Flash-Lite** (`@google/genai`) dengan *Structured JSON Output*, deteksi koordinat kerusakan (`box_2d` + `point_2d` + `severity_point`), guardrail `confidence < 0.70`, guardrail privasi, dan fallback manual.
-- [ ] Implementasi komponen **`DamageOverlayImage.tsx`** untuk merender kotak & pin titik kerusakan berkode warna di atas foto laporan.
-- [ ] Implementasi **Panel Konfigurasi Bobot Prioritas** di Dasbor Dinas dengan pembaruan peringkat real-time.
-- [ ] Implementasi **Kartu Penjelasan Peringkat Otomatis**, lencana **Darurat Keselamatan** (`B = 5`), **Linimasa 5 Status Publik**, dan **Kartu KPI** (Verification Lead Time, AI–Officer Agreement Rate, Report Completeness Rate).
-- [ ] Uji menyeluruh (*end-to-end*) di HP seluler sungguhan via URL HTTPS Vercel: unggah foto lapangan → triase AI → verifikasi/override petugas → perubahan urutan real-time di tampilan publik.
+### 10.2 Peta Jalan Implementasi
 
-### Fase 3 — Pasca-Kompetisi (Kesiapan Pilot Dinas Pendidikan)
-- [ ] Aktifkan autentikasi peran resmi via **Supabase Auth** (menggantikan *1-Click Role Switcher*).
-- [ ] Dukungan PWA offline draft (*IndexedDB*) untuk sekolah tanpa sinyal sama sekali agar laporan otomatis tersinkronisasi saat sinyal kembali.
-- [ ] Ekspor laporan prioritas berperingkat ke format CSV/PDF siap lampiran usulan **DAK Fisik / Dapodik**.
+#### Fase 1 — Persiapan Pra-Final (Fondasi, Seeding, Privasi Klien & CRUD Inti)
+- [ ] Inisialisasi proyek Next.js 15 (TypeScript + Tailwind + shadcn/ui) + deploy otomatis **Vercel Hobby**.
+- [ ] Setup **Supabase Free**, jalankan migrasi SQL (`schools` + `is_remote_3t`, `priority_weights` + guardrails, `priority_weight_history`, `reports` + `photos_json` + partial unique anti-spam, `report_status_history`), buat bucket `report-photos` & `completion-photos`.
+- [ ] **Seeding Data Nyata:** Isi `seed.sql` dengan **6–8 SD Negeri nyata** (NPSN, koordinat, `student_count`, 1–2 bertanda `is_remote_3t = true`) + 4–6 laporan awal berbagai status.
+- [ ] Bangun `lib/scoring.ts` & `lib/geo.ts` lengkap dengan unit test (`4,70/5,00`, `|ΔK| ≤ 1`, *weight guardrails*, *Fast-Track sub-ranking*, pemisahan `verified` vs `submitted`).
+- [ ] Bangun **1-Click Role Switcher**, **`PhotoPrivacyEditor.tsx`** (kuas blur canvas + MediaPipe Face Detector JS + kompresi `≤ 200 KB/foto`), **Portal Pelaporan Multi-Foto** (Wide + Detail + dialog konfirmasi akhir), proteksi `PATCH /api/schools/[id]` khusus Admin, anti-spam `409`, dan transisi status berstempel waktu.
+
+#### Fase 2 — Hari Final (*Final Day Build Session* — AI Multi-Foto, Bobot & E2E)
+- [ ] Verifikasi ID model aktif di akun **Google AI Studio** tim dan kunci `GEMINI_PRIMARY_MODEL` & `GEMINI_FALLBACK_MODEL` di Vercel Env.
+- [ ] Integrasi **1x panggilan AI multimodal (maks 5 foto)** di `lib/ai-triage.ts` dengan reject privasi `422`, deteksi koordinat berindeks `photo_index`, guardrail `confidence < 0.70`, dan fallback otomatis.
+- [ ] Implementasi **`DamageOverlayImage.tsx`** (galeri multi-foto + overlay box/pin per `photo_index`), **Panel Verifikasi Anti-Anchoring** (+ koreksi `affected_students`, `existing_wait_months`, dan `verification_tier`), **Panel Bobot + Histori Audit**, **Tab Publik Terpisah**, dan **Kartu KPI**.
+- [ ] Jalankan **Skenario Pengujian 3 Daerah Sekolah** secara *end-to-end* di HP seluler melalui URL HTTPS Vercel.
+
+#### Fase 3 — Pasca-Kompetisi (Kesiapan Pilot Dinas Pendidikan)
+- [ ] Aktivasi autentikasi resmi berbasis peran (Kepala Sekolah, Korwil Kecamatan, Admin Dinas) via **Supabase Auth**.
+- [ ] Dukungan **PWA *offline-first* (`IndexedDB` + background sync)** untuk sekolah 3T di zona *blank-spot* total.
+- [ ] Ekspor antrean prioritas berperingkat ke CSV/PDF siap lampiran usulan **DAK Fisik / Dapodik**.
 
 ---
 
-## 11. Checklist Environment Variables & Deployment Cepat
+## 11. Checklist Environment Variables & Jalur Alternatif Firebase
 
 ### Variabel Lingkungan (`.env.local` & Vercel Project Settings)
 ```env
@@ -645,6 +694,7 @@ SUPABASE_URL=https://<project-ref>.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
 
 # Google AI Studio Free Tier (Rp 0, tanpa kartu kredit)
+# Pastikan ID model di bawah sudah diverifikasi aktif pada akun AI Studio tim
 GEMINI_API_KEY=<google-ai-studio-api-key>
 GEMINI_PRIMARY_MODEL=gemini-3.8-flash
 GEMINI_FALLBACK_MODEL=gemini-3.5-flash-lite
@@ -658,7 +708,17 @@ NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon-key>
 ```
 
-### Catatan Jalur Alternatif Deploy ke Firebase Hosting (Opsi B — Rp 0 Tanpa Kartu Kredit)
-Apabila tim memilih deploy di **Firebase Hosting (`*.web.app`)** dibanding Vercel:
-1. Gunakan **Vite + React + TypeScript + Tailwind** untuk frontend, lalu deploy folder `dist/` via `firebase deploy --only hosting` (berjalan di **Spark Plan Rp 0 tanpa kartu kredit**).
-2. Pindahkan seluruh endpoint server (`/reports`, `/ai/triage`, `/verify`, `/weights`) ke **Supabase Edge Functions** (gratis 500.000 pemanggilan/bulan tanpa kartu kredit) agar `GEMINI_API_KEY` tetap aman di sisi server tanpa perlu upgrade Firebase ke Blaze Plan.
+### Catatan Alternatif Deploy ke Firebase Hosting (Opsi B — Rp 0 Tanpa Kartu Kredit)
+Jika tim memilih **Firebase Hosting (`*.web.app`)** dibanding Vercel:
+1. Gunakan **Vite + React + TypeScript + Tailwind**, deploy `dist/` via `firebase deploy --only hosting` (**Spark Plan Rp 0 tanpa kartu kredit**).
+2. Pindahkan seluruh endpoint server (`/reports`, `/verify`, `/weights`, AI Router) ke **Supabase Edge Functions** (500.000 pemanggilan/bulan gratis tanpa kartu kredit) agar `GEMINI_API_KEY` tetap aman di sisi server tanpa upgrade Firebase ke Blaze Plan.
+
+---
+
+## 12. Batasan Terdokumentasi & Keputusan yang Diparkir untuk Kajian Pasca-Kompetisi
+
+Bagian ini mencatat secara transparan batasan yang diakui pada Versi 1 serta poin kajian yang sengaja diparkir agar ruang lingkup STACK 2026 tetap fokus dan dapat dipertanggungjawabkan di hadapan juri:
+
+1. **Angka Absolut vs. Rasio pada Parameter `D` (Dampak Siswa):** Versi 1 tetap menggunakan rubrik angka absolut (`<30`, `30–60`, ..., `>150` siswa terdampak langsung) agar 100% konsisten dengan rumus di Proposal Semifinal. Potensi bias terhadap SD terpencil `<30` siswa telah dimitigasi oleh dominasi bobot `K + B ≥ 60%`, pengukuran `affected_students` berbasis area rusak, dan jalur *Safety Fast-Track (`B = 5`)*. Kajian penggantian/kombinasi dengan *rasio persentase siswa terdampak* diparkir untuk evaluasi bersama Dinas Pendidikan pasca-pilot.
+2. **Mode *Offline-First* Total untuk Daerah 3T:** Penyimpanan draf lokal otomatis (*IndexedDB* PWA) diparkir di Fase 3. Pada V1, sekolah di area *blank-spot* tetap dapat mengunggah saat berada di titik bersinyal tanpa diblokir oleh *soft guardrail* radius 500 m, lalu diverifikasi cepat lewat jejaring lokal Korwil/Pengawas.
+3. **Akurasi Koordinat NPSN & *Fake GPS* Browser:** Karena peramban web tidak dapat memblokir aplikasi *Fake GPS* secara absolut dan koordinat referensi publik Kemendikdasmen terkadang memiliki deviasi, sistem secara sadar tidak mengandalkan GPS sebagai penentu tunggal, melainkan menggabungkannya dengan **Foto #1 *wide shot* bangunan/papan nama**, **Admin override koordinat sekolah**, **Verifikasi Berjenjang 3T**, dan ***Social Auditing* publik**.
