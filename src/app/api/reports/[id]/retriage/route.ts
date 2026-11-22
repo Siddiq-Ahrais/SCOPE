@@ -1,0 +1,141 @@
+import { NextRequest } from "next/server";
+import { runMultiPhotoAiTriage, type AiPhotoInput } from "@/lib/ai-triage";
+import {
+  getActiveWeights,
+  hydrateReportWithSchool,
+  jsonError,
+  jsonOk,
+  normalizeReportRow,
+} from "@/lib/api-utils";
+import { computeAiOfficerAgreed, evaluateReportScoring } from "@/lib/scoring";
+import { fetchImageAsBase64, getSupabaseServerClient } from "@/lib/supabase";
+import type { School } from "@/lib/types";
+import { uuidSchema } from "@/lib/validators";
+
+export const maxDuration = 30;
+
+interface RouteContext {
+  params: Promise<{ id: string }>;
+}
+
+export async function POST(_request: NextRequest, context: RouteContext) {
+  try {
+    // TODO(argon): Enforce Admin Dinas role check here.
+    const { id } = await context.params;
+    const idCheck = uuidSchema.safeParse(id);
+    if (!idCheck.success) {
+      return jsonError("Format report id tidak valid.", 400);
+    }
+
+    const supabase = getSupabaseServerClient();
+    const { data, error } = await supabase
+      .from("reports")
+      .select("*, schools(*)")
+      .eq("id", idCheck.data)
+      .maybeSingle();
+
+    if (error) {
+      return jsonError(`Gagal memuat laporan: ${error.message}`, 500);
+    }
+    if (!data) {
+      return jsonError("Laporan tidak ditemukan.", 404);
+    }
+
+    const { schools: rawSchool, ...rawReport } = data as Record<string, unknown> & {
+      schools: School | School[] | null;
+    };
+    const school = Array.isArray(rawSchool) ? rawSchool[0] : rawSchool;
+    if (!school) {
+      return jsonError("Profil sekolah terkait laporan tidak ditemukan.", 500);
+    }
+
+    const report = normalizeReportRow(rawReport);
+    if (report.photos_json.length === 0) {
+      return jsonError("Laporan tidak memiliki foto untuk dilakukan retriage AI.", 400);
+    }
+
+    const aiPhotos: AiPhotoInput[] = await Promise.all(
+      report.photos_json.map(async (photo) => {
+        const downloaded = await fetchImageAsBase64(photo.url);
+        return {
+          index: photo.index,
+          shot_type: photo.shot_type,
+          mime_type: downloaded.mimeType,
+          base64: downloaded.base64,
+        };
+      })
+    );
+
+    const aiResult = await runMultiPhotoAiTriage({
+      category: report.category,
+      description: report.description,
+      photos: aiPhotos,
+    });
+
+    if (aiResult.outcome === "rejected_privacy") {
+      return jsonError(aiResult.privacy_rejection_reason, 422, {
+        code: "PRIVACY_FACE_DETECTED",
+        flagged_photo_indices: aiResult.flagged_photo_indices,
+        ai_model_used: aiResult.ai_model_used,
+      });
+    }
+
+    const weights = await getActiveWeights(supabase);
+    const scored = evaluateReportScoring({
+      status: report.status,
+      affected_students: report.affected_students,
+      existing_wait_months: report.existing_wait_months,
+      created_at: report.created_at,
+      final_k: report.final_k,
+      final_b: report.final_b,
+      ai_recommended_k: aiResult.ai_recommended_k,
+      ai_recommended_b: aiResult.ai_recommended_b,
+      weights,
+    });
+
+    const aiOfficerAgreed = computeAiOfficerAgreed(
+      report.final_k,
+      aiResult.ai_recommended_k
+    );
+
+    const { data: updated, error: updateError } = await supabase
+      .from("reports")
+      .update({
+        ai_status: aiResult.ai_status,
+        ai_model_used: aiResult.ai_model_used,
+        ai_severity: aiResult.ai_severity,
+        ai_recommended_k: aiResult.ai_recommended_k,
+        ai_recommended_b: aiResult.ai_recommended_b,
+        ai_confidence: aiResult.ai_confidence,
+        ai_hazard_summary: aiResult.ai_hazard_summary,
+        ai_detections_json: aiResult.ai_detections_json,
+        ai_checklist_json: aiResult.ai_checklist_json,
+        ai_needs_manual_review: aiResult.ai_needs_manual_review,
+        score_d: scored.score_d,
+        score_t: scored.score_t,
+        priority_score: scored.priority_score,
+        ai_officer_agreed: aiOfficerAgreed,
+      })
+      .eq("id", report.id)
+      .select("*")
+      .single();
+
+    if (updateError) {
+      return jsonError(`Gagal memperbarui hasil retriage AI: ${updateError.message}`, 500);
+    }
+
+    const hydrated = hydrateReportWithSchool(
+      normalizeReportRow(updated),
+      school,
+      weights
+    );
+
+    return jsonOk({
+      report: hydrated,
+      ai_outcome: aiResult.outcome,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Terjadi kesalahan server.";
+    return jsonError(message, 500);
+  }
+}
