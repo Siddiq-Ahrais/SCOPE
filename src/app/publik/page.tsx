@@ -6,16 +6,13 @@ import {
   ChevronUp,
   Clock,
   ExternalLink,
-  Eye,
+  Info,
   ShieldCheck,
 } from "lucide-react";
 import { DamageOverlayImage } from "@/components/DamageOverlayImage";
 import { PriorityExplainCard } from "@/components/PriorityExplainCard";
 import { StatusTimeline } from "@/components/StatusTimeline";
-import {
-  CATEGORY_LABELS,
-  sortVerifiedReports,
-} from "@/lib/scoring";
+import { CATEGORY_LABELS, sortVerifiedReports } from "@/lib/scoring";
 import { useScopeStore } from "@/lib/scope-store";
 import type { DamageCategory } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -60,81 +57,146 @@ export default function PublikPage() {
 
   return (
     <div className="space-y-6">
-      <div className="space-y-1">
-        <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
-          <Eye className="h-3.5 w-3.5" />
-          Peran: Masyarakat &amp; Orang Tua (Social Auditing)
+      {/* Editorial Public Header */}
+      <header className="border-b border-[#e2dfd6] pb-5">
+        <div className="text-xs font-semibold uppercase tracking-[0.08em] text-[#134e4a]">
+          Papan Transparansi Publik
         </div>
-        <h1 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
-          Transparansi Peringkat &amp; Status Perbaikan Sekolah
+        <h1 className="mt-1.5 text-2xl font-bold tracking-[-0.02em] text-[#1a1c19] sm:text-3xl">
+          Urutan Prioritas &amp; Progres Perbaikan Sekolah
         </h1>
-        <p className="text-xs leading-relaxed text-slate-600 sm:text-sm">
-          Peringkat resmi hanya memuat laporan yang telah diverifikasi petugas
-          Dinas/Korwil. Foto bukti ditampilkan terbuka tanpa data pribadi siswa.
+        <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[#535853]">
+          Peringkat resmi hanya memuat laporan yang sudah diverifikasi petugas
+          Dinas Pendidikan atau Korwil. Seluruh foto bukti ditampilkan terbuka
+          tanpa data pribadi siswa.
         </p>
-      </div>
+      </header>
 
-      {/* Tab Separation Verified vs Pending (FR-06) */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-2">
+      {/* Strict Tab Separation (Verified vs Pending) + Category Pills */}
+      <div className="space-y-3.5">
+        <div className="grid gap-2.5 sm:grid-cols-2">
           <button
             type="button"
             onClick={() => setActiveTab("verified")}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition",
+              "flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition-colors",
               activeTab === "verified"
-                ? "bg-slate-900 text-white shadow-xs"
-                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                ? "border-[#134e4a] bg-[#134e4a] text-white"
+                : "border-[#e2dfd6] bg-white text-[#1a1c19] hover:border-[#cfc9bc]"
             )}
           >
-            <ShieldCheck className="h-4 w-4 text-emerald-400" />
-            Antrean Prioritas Terverifikasi ({verifiedRanked.length})
+            <div>
+              <div className="flex items-center gap-1.5 text-sm font-semibold">
+                <ShieldCheck className="h-4 w-4 shrink-0" />
+                Antrean Prioritas Terverifikasi
+              </div>
+              <div
+                className={cn(
+                  "mt-0.5 text-xs",
+                  activeTab === "verified" ? "text-[#cde7e2]" : "text-[#646964]"
+                )}
+              >
+                Sudah dinilai petugas dan memiliki nomor urut resmi
+              </div>
+            </div>
+            <span
+              className={cn(
+                "rounded-md px-2.5 py-1 font-mono text-sm font-bold tabular-nums",
+                activeTab === "verified"
+                  ? "bg-white/15 text-white"
+                  : "bg-[#f1efe8] text-[#1a1c19]"
+              )}
+            >
+              {verifiedRanked.length}
+            </span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab("pending")}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition",
+              "flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition-colors",
               activeTab === "pending"
-                ? "bg-amber-600 text-white shadow-xs"
-                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                ? "border-[#8f510d] bg-[#8f510d] text-white"
+                : "border-[#e2dfd6] bg-white text-[#1a1c19] hover:border-[#cfc9bc]"
             )}
           >
-            <Clock className="h-4 w-4" />
-            Laporan Masuk — Menunggu Verifikasi ({pendingReports.length})
+            <div>
+              <div className="flex items-center gap-1.5 text-sm font-semibold">
+                <Clock className="h-4 w-4 shrink-0" />
+                Laporan Masuk — Menunggu Verifikasi
+              </div>
+              <div
+                className={cn(
+                  "mt-0.5 text-xs",
+                  activeTab === "pending" ? "text-[#fae5c8]" : "text-[#646964]"
+                )}
+              >
+                Baru dilaporkan sekolah, belum masuk peringkat resmi
+              </div>
+            </div>
+            <span
+              className={cn(
+                "rounded-md px-2.5 py-1 font-mono text-sm font-bold tabular-nums",
+                activeTab === "pending"
+                  ? "bg-white/15 text-white"
+                  : "bg-[#f1efe8] text-[#1a1c19]"
+              )}
+            >
+              {pendingReports.length}
+            </span>
           </button>
         </div>
 
-        <select
-          value={categoryFilter}
-          onChange={(e) =>
-            setCategoryFilter(e.target.value as DamageCategory | "all")
-          }
-          className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700"
-        >
-          <option value="all">Semua Kategori Kerusakan</option>
+        {/* Category Filter Strip */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setCategoryFilter("all")}
+            className={cn(
+              "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+              categoryFilter === "all"
+                ? "bg-[#1a1c19] font-semibold text-white"
+                : "border border-[#e2dfd6] bg-white text-[#535853] hover:bg-[#f1efe8]"
+            )}
+          >
+            Semua Kategori
+          </button>
           {(Object.keys(CATEGORY_LABELS) as DamageCategory[]).map((cat) => (
-            <option key={cat} value={cat}>
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setCategoryFilter(cat)}
+              className={cn(
+                "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+                categoryFilter === cat
+                  ? "bg-[#1a1c19] font-semibold text-white"
+                  : "border border-[#e2dfd6] bg-white text-[#535853] hover:bg-[#f1efe8]"
+              )}
+            >
               {CATEGORY_LABELS[cat]}
-            </option>
+            </button>
           ))}
-        </select>
+        </div>
       </div>
 
       {activeTab === "pending" && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-          <strong>Catatan Transparansi:</strong> Laporan di tab ini baru
-          berstatus <em>Terkirim</em> dan belum diverifikasi petugas. Oleh
-          karena itu, laporan belum diberi nomor peringkat resmi dan belum
-          dicampur ke Antrean Prioritas Terverifikasi.
+        <div className="flex items-start gap-2.5 rounded-xl border border-[#eed39d] bg-[#fef8ec] px-4 py-3 text-xs leading-relaxed text-[#8f510d]">
+          <Info className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            <strong>Catatan keterbukaan:</strong> Laporan di daftar ini baru
+            berstatus <em>Terkirim</em> dan belum diperiksa petugas. Untuk
+            menjaga keadilan antrean, laporan belum diberi nomor peringkat resmi
+            dan tetap dipisahkan dari Antrean Prioritas Terverifikasi.
+          </span>
         </div>
       )}
 
+      {/* Report List */}
       <div className="space-y-4">
         {activeList.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
-            Belum ada laporan pada kategori/tab ini.
+          <div className="rounded-xl border border-dashed border-[#cfc9bc] bg-white p-10 text-center text-sm text-[#646964]">
+            Belum ada laporan pada kategori dan tab ini.
           </div>
         ) : (
           activeList.map((report, idx) => {
@@ -150,48 +212,54 @@ export default function PublikPage() {
                   report={report}
                   school={school}
                   rank={activeTab === "verified" ? idx + 1 : null}
+                  footer={
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#646964]">
+                        <span>
+                          <strong className="tabular-nums text-[#1a1c19]">
+                            {report.photos_json.length} foto
+                          </strong>{" "}
+                          terbuka
+                        </span>
+                        {osmUrl && (
+                          <a
+                            href={osmUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 font-medium text-[#134e4a] hover:underline"
+                          >
+                            Lihat peta sekolah
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => toggleExpand(report.id)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#cfc9bc] bg-white px-3 py-1.5 text-xs font-semibold text-[#1a1c19] transition-colors hover:bg-[#f1efe8]"
+                      >
+                        {isExpanded ? (
+                          <>
+                            Tutup Foto &amp; Linimasa
+                            <ChevronUp className="h-3.5 w-3.5" />
+                          </>
+                        ) : (
+                          <>
+                            Lihat Foto &amp; 5 Tahap Perbaikan
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  }
                 />
 
-                <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-                  <div className="flex items-center gap-3 text-xs text-slate-500">
-                    <span>{report.photos_json.length} foto terbuka</span>
-                    {osmUrl && (
-                      <a
-                        href={osmUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 font-medium text-blue-700 hover:underline"
-                      >
-                        Lihat Peta Sekolah (OSM)
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => toggleExpand(report.id)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    {isExpanded ? (
-                      <>
-                        Tutup Foto &amp; Linimasa
-                        <ChevronUp className="h-3.5 w-3.5" />
-                      </>
-                    ) : (
-                      <>
-                        Lihat Foto Bukti &amp; Linimasa 5 Status
-                        <ChevronDown className="h-3.5 w-3.5" />
-                      </>
-                    )}
-                  </button>
-                </div>
-
                 {isExpanded && (
-                  <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+                  <div className="space-y-5 rounded-xl border border-[#e2dfd6] bg-white p-4 sm:p-5">
                     <div>
-                      <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-600">
-                        Galeri Bukti Terbuka &amp; Penandaan Titik Kerusakan
+                      <h4 className="mb-3 text-xs font-semibold uppercase tracking-[0.06em] text-[#646964]">
+                        Galeri Bukti &amp; Penandaan Titik Kerusakan
                       </h4>
                       <DamageOverlayImage
                         photos={report.photos_json}
@@ -200,9 +268,9 @@ export default function PublikPage() {
                       />
                     </div>
 
-                    <div>
-                      <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-600">
-                        Linimasa Siklus Perbaikan (5 Status)
+                    <div className="border-t border-[#efede6] pt-4">
+                      <h4 className="mb-3 text-xs font-semibold uppercase tracking-[0.06em] text-[#646964]">
+                        Linimasa 5 Tahap Perbaikan
                       </h4>
                       <StatusTimeline
                         currentStatus={report.status}

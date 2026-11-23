@@ -1,13 +1,103 @@
 @import "tailwindcss";
 
+:root {
+  --scope-canvas: #f6f5f0;
+  --scope-surface: #ffffff;
+  --scope-surface-subtle: #f1efe8;
+  --scope-surface-warm: #faf9f5;
+  --scope-border: #e2dfd6;
+  --scope-border-strong: #cfc9bc;
+  --scope-ink: #1a1c19;
+  --scope-ink-secondary: #535853;
+  --scope-ink-muted: #737873;
+  --scope-accent: #134e4a;
+  --scope-accent-hover: #0e3b38;
+  --scope-accent-soft: #eaf4f2;
+  --scope-accent-border: #b6d8d2;
+}
+
 @layer base {
   html {
     scroll-behavior: smooth;
+    font-family:
+      "Plus Jakarta Sans",
+      "Segoe UI",
+      -apple-system,
+      BlinkMacSystemFont,
+      "Helvetica Neue",
+      Arial,
+      sans-serif;
   }
 
   body {
-    background-color: #f8fafc;
-    color: #0f172a;
+    background-color: var(--scope-canvas);
+    color: var(--scope-ink);
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
+
+  code,
+  pre,
+  .font-mono {
+    font-family:
+      "JetBrains Mono",
+      "Cascadia Mono",
+      ui-monospace,
+      SFMono-Regular,
+      Menlo,
+      Consolas,
+      monospace;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    &:focus-visible {
+      outline: 2px solid var(--scope-accent);
+      outline-offset: 2px;
+    }
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom subtle range slider styling */
+input[type="range"].scope-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: #e2dfd6;
+  cursor: pointer;
+}
+
+input[type="range"].scope-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #134e4a;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(26, 28, 25, 0.25);
+  transition: transform 0.12s ease, background-color 0.12s ease;
+}
+
+input[type="range"].scope-slider::-webkit-slider-thumb:hover {
+  background: #0e3b38;
+  transform: scale(1.08);
+}
+
+input[type="range"].scope-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #134e4a;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(26, 28, 25, 0.25);
 }

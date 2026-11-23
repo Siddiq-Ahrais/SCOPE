@@ -1,8 +1,12 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Eye, EyeOff, MapPin, ShieldAlert } from "lucide-react";
-import type { CompletionPhoto, DamageDetection, ReportPhoto } from "@/lib/types";
+import { Eye, EyeOff, Info, MapPin } from "lucide-react";
+import type {
+  CompletionPhoto,
+  DamageDetection,
+  ReportPhoto,
+} from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 interface DamageOverlayImageProps {
@@ -15,22 +19,22 @@ interface DamageOverlayImageProps {
 function getSeverityColor(severity: number) {
   if (severity >= 4) {
     return {
-      box: "border-red-500 bg-red-500/15",
-      pin: "bg-red-600 text-white ring-red-200",
-      badge: "bg-red-100 text-red-800 border-red-200",
+      box: "border-[#dc2626] bg-[#dc2626]/15",
+      pin: "bg-[#b42318] text-white ring-[#fecaca]",
+      badge: "bg-[#fdf2f2] text-[#9f1d22] border-[#efcaca]",
     };
   }
   if (severity === 3) {
     return {
-      box: "border-orange-500 bg-orange-500/15",
-      pin: "bg-orange-500 text-white ring-orange-200",
-      badge: "bg-orange-100 text-orange-800 border-orange-200",
+      box: "border-[#d97706] bg-[#d97706]/15",
+      pin: "bg-[#b45309] text-white ring-[#fde68a]",
+      badge: "bg-[#fef8ec] text-[#8f510d] border-[#eed39d]",
     };
   }
   return {
-    box: "border-amber-400 bg-amber-400/15",
-    pin: "bg-amber-500 text-slate-950 ring-amber-200",
-    badge: "bg-amber-100 text-amber-800 border-amber-200",
+    box: "border-[#ca8a04] bg-[#ca8a04]/15",
+    pin: "bg-[#a16207] text-white ring-[#fef08a]",
+    badge: "bg-[#fefce8] text-[#854d0e] border-[#fde047]",
   };
 }
 
@@ -44,9 +48,9 @@ export function DamageOverlayImage({
   const [viewingCompletion, setViewingCompletion] = useState(false);
   const [completionIdx, setCompletionIdx] = useState(0);
   const [showOverlay, setShowOverlay] = useState(defaultShowOverlay);
-  const [selectedDetectionIdx, setSelectedDetectionIdx] = useState<number | null>(
-    null
-  );
+  const [selectedDetectionIdx, setSelectedDetectionIdx] = useState<
+    number | null
+  >(null);
 
   const activePhoto = photos[activeIndex] ?? photos[0];
   const activeCompletion =
@@ -59,14 +63,15 @@ export function DamageOverlayImage({
 
   if (photos.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-500">
-        Belum ada foto bukti kerusakan.
+      <div className="rounded-xl border border-dashed border-[#cfc9bc] bg-[#faf9f5] p-6 text-center text-sm text-[#646964]">
+        Belum ada foto bukti kerusakan yang dilampirkan.
       </div>
     );
   }
 
   return (
     <div className="space-y-3">
+      {/* Photo Switcher & Overlay Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           {photos.map((photo, idx) => {
@@ -84,18 +89,18 @@ export function DamageOverlayImage({
                   setSelectedDetectionIdx(null);
                 }}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition",
+                  "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors",
                   isSelected
-                    ? "border-blue-600 bg-blue-50 text-blue-800"
-                    : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    ? "border-[#134e4a] bg-[#eaf4f2] font-semibold text-[#134e4a]"
+                    : "border-[#e2dfd6] bg-white text-[#535853] hover:bg-[#f1efe8]"
                 )}
               >
                 <span>
                   #{photo.index + 1}{" "}
-                  {photo.shot_type === "wide_shot" ? "Wide" : "Detail"}
+                  {photo.shot_type === "wide_shot" ? "Tampak Depan" : "Detail"}
                 </span>
                 {countOnPhoto > 0 && (
-                  <span className="rounded-full bg-red-100 px-1.5 py-0.2 text-[10px] font-bold text-red-700">
+                  <span className="rounded bg-[#fdf2f2] px-1.5 py-0.2 font-mono text-[10px] font-bold text-[#9f1d22]">
                     {countOnPhoto}
                   </span>
                 )}
@@ -114,10 +119,10 @@ export function DamageOverlayImage({
                   setCompletionIdx(idx);
                 }}
                 className={cn(
-                  "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition",
+                  "inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors",
                   isSelected
-                    ? "border-emerald-600 bg-emerald-50 text-emerald-800"
-                    : "border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50"
+                    ? "border-[#1b603b] bg-[#edf7f1] font-semibold text-[#1b603b]"
+                    : "border-[#b8dfc6] bg-white text-[#1b603b] hover:bg-[#edf7f1]"
                 )}
               >
                 Bukti Selesai #{idx + 1}
@@ -130,24 +135,25 @@ export function DamageOverlayImage({
           <button
             type="button"
             onClick={() => setShowOverlay((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#e2dfd6] bg-white px-2.5 py-1.5 text-xs font-medium text-[#535853] transition-colors hover:bg-[#f1efe8]"
           >
             {showOverlay ? (
               <>
                 <EyeOff className="h-3.5 w-3.5" />
-                Sembunyikan Overlay ({activeDetections.length})
+                Sembunyikan Penanda ({activeDetections.length})
               </>
             ) : (
               <>
                 <Eye className="h-3.5 w-3.5" />
-                Tampilkan Overlay ({activeDetections.length})
+                Tampilkan Penanda ({activeDetections.length})
               </>
             )}
           </button>
         )}
       </div>
 
-      <div className="relative aspect-[10/7] w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-950">
+      {/* Photo Stage */}
+      <div className="relative aspect-[10/7] w-full overflow-hidden rounded-lg border border-[#e2dfd6] bg-[#181a18]">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={viewingCompletion ? activeCompletion?.url : activePhoto.url}
@@ -184,15 +190,17 @@ export function DamageOverlayImage({
                   <button
                     type="button"
                     onClick={() =>
-                      setSelectedDetectionIdx((cur) => (cur === idx ? null : idx))
+                      setSelectedDetectionIdx((cur) =>
+                        cur === idx ? null : idx
+                      )
                     }
                     style={{
                       top: `${py / 10}%`,
                       left: `${px / 10}%`,
                     }}
-                    title={`${det.label} (Poin ${det.severity_point}/5)`}
+                    title={`${det.label} (Tingkat ${det.severity_point}/5)`}
                     className={cn(
-                      "pointer-events-auto absolute flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-[11px] font-bold shadow-md ring-2 transition hover:scale-110",
+                      "pointer-events-auto absolute flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full font-mono text-[11px] font-bold shadow-md ring-2 transition hover:scale-110",
                       palette.pin
                     )}
                   >
@@ -204,24 +212,25 @@ export function DamageOverlayImage({
           </div>
         )}
 
-        <div className="absolute bottom-2 left-2 rounded-md bg-slate-950/75 px-2 py-1 text-[11px] text-white backdrop-blur-sm">
+        <div className="absolute bottom-2.5 left-2.5 rounded-md bg-[#181a18]/80 px-2.5 py-1 text-[11px] text-[#f6f5f0] backdrop-blur-xs">
           {viewingCompletion
-            ? `Pasca-Perbaikan (${activeCompletion?.size_kb ?? 0} KB)`
-            : `Foto #${activePhoto.index + 1} • ${
+            ? `Bukti Pasca-Perbaikan · ${activeCompletion?.size_kb ?? 0} KB`
+            : `Foto #${activePhoto.index + 1} · ${
                 activePhoto.shot_type === "wide_shot"
-                  ? "Wide Shot Sekolah"
+                  ? "Tampak Depan Sekolah"
                   : "Detail Kerusakan"
-              } • ${activePhoto.size_kb} KB`}
+              } · ${activePhoto.size_kb} KB`}
         </div>
       </div>
 
+      {/* Detection Findings List */}
       {!viewingCompletion && activeDetections.length > 0 && (
-        <div className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-          <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-            <MapPin className="h-3.5 w-3.5 text-red-600" />
-            Titik Temuan pada Foto #{activePhoto.index + 1} (Skala 0–1000)
+        <div className="space-y-2 rounded-lg border border-[#e7e4dc] bg-[#faf9f5] p-3">
+          <p className="flex items-center gap-1.5 text-xs font-semibold text-[#1a1c19]">
+            <MapPin className="h-3.5 w-3.5 text-[#9f1d22]" />
+            Titik Temuan pada Foto #{activePhoto.index + 1}
           </p>
-          <div className="grid gap-1.5 sm:grid-cols-2">
+          <div className="grid gap-2 sm:grid-cols-2">
             {activeDetections.map((det, idx) => {
               const palette = getSeverityColor(det.severity_point);
               return (
@@ -232,26 +241,26 @@ export function DamageOverlayImage({
                     setSelectedDetectionIdx((cur) => (cur === idx ? null : idx))
                   }
                   className={cn(
-                    "rounded-md border p-2 text-left text-xs transition",
+                    "rounded-md border p-2.5 text-left text-xs transition-colors",
                     selectedDetectionIdx === idx
-                      ? "border-blue-500 bg-white shadow-sm"
-                      : "border-slate-200 bg-white hover:border-slate-300"
+                      ? "border-[#134e4a] bg-white ring-1 ring-[#134e4a]/20"
+                      : "border-[#e2dfd6] bg-white hover:border-[#cfc9bc]"
                   )}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-900">
+                    <span className="font-semibold text-[#1a1c19]">
                       #{idx + 1} {det.label}
                     </span>
                     <span
                       className={cn(
-                        "rounded border px-1.5 py-0.5 text-[10px] font-bold",
+                        "shrink-0 rounded border px-1.5 py-0.5 tabular-nums text-[10px] font-semibold",
                         palette.badge
                       )}
                     >
-                      Poin {det.severity_point}/5
+                      Tingkat {det.severity_point}/5
                     </span>
                   </div>
-                  <p className="mt-1 text-[11px] text-slate-600">
+                  <p className="mt-1 text-[11px] leading-relaxed text-[#535853]">
                     {det.hazard_note}
                   </p>
                 </button>
@@ -262,9 +271,9 @@ export function DamageOverlayImage({
       )}
 
       {!viewingCompletion && activeDetections.length === 0 && (
-        <p className="flex items-center gap-1.5 text-xs text-slate-500">
-          <ShieldAlert className="h-3.5 w-3.5" />
-          Tidak ada titik bounding box terdeteksi khusus pada foto ini.
+        <p className="flex items-center gap-1.5 text-xs text-[#646964]">
+          <Info className="h-3.5 w-3.5 shrink-0" />
+          Tidak ada penandaan titik kerusakan otomatis pada foto ini.
         </p>
       )}
     </div>

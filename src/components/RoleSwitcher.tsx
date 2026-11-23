@@ -3,13 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import {
-  Building2,
-  ClipboardCheck,
-  Eye,
-  RotateCcw,
-  ShieldCheck,
-} from "lucide-react";
+import { RefreshCw, RotateCcw } from "lucide-react";
 import { useScopeStore } from "@/lib/scope-store";
 import type { RoleType } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -18,44 +12,74 @@ const ROLE_TABS: {
   role: RoleType;
   href: string;
   label: string;
-  shortDesc: string;
-  icon: React.ComponentType<{ className?: string }>;
+  mobileLabel: string;
 }[] = [
   {
     role: "kepala_sekolah",
     href: "/lapor",
-    label: "Kepala Sekolah",
-    shortDesc: "Portal Lapor",
-    icon: Building2,
+    label: "Lapor Sekolah",
+    mobileLabel: "Lapor",
   },
   {
     role: "admin_dinas",
     href: "/dinas",
-    label: "Admin Dinas / Korwil",
-    shortDesc: "Verifikasi & Bobot",
-    icon: ClipboardCheck,
+    label: "Dasbor Dinas",
+    mobileLabel: "Dinas",
   },
   {
     role: "publik",
     href: "/publik",
-    label: "Masyarakat / Publik",
-    shortDesc: "Transparansi",
-    icon: Eye,
+    label: "Papan Publik",
+    mobileLabel: "Publik",
   },
 ];
+
+function ScopeMark() {
+  return (
+    <svg
+      viewBox="0 0 28 28"
+      fill="none"
+      aria-hidden="true"
+      className="h-7 w-7 shrink-0"
+    >
+      <rect width="28" height="28" rx="6" fill="#134e4a" />
+      <path
+        d="M5.5 13.2L14 7.2L22.5 13.2"
+        stroke="#f6f5f0"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M8.5 13.5V20.5H19.5V13.5"
+        stroke="#f6f5f0"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M14 14.5V20.5"
+        stroke="#88c7bc"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
 
 export function RoleSwitcher() {
   const pathname = usePathname();
   const router = useRouter();
-  const { role, setRole, resetDemoData } = useScopeStore();
+  const { role, setRole, resetDemoData, dataSource } = useScopeStore();
 
-  const activeRole: RoleType =
-    pathname.startsWith("/lapor")
-      ? "kepala_sekolah"
-      : pathname.startsWith("/dinas")
-        ? "admin_dinas"
-        : pathname.startsWith("/publik")
-          ? "publik"
+  const activeRole: RoleType | null = pathname.startsWith("/lapor")
+    ? "kepala_sekolah"
+    : pathname.startsWith("/dinas")
+      ? "admin_dinas"
+      : pathname.startsWith("/publik")
+        ? "publik"
+        : pathname === "/"
+          ? null
           : role;
 
   const handleSwitch = (nextRole: RoleType, href: string) => {
@@ -64,81 +88,118 @@ export function RoleSwitcher() {
   };
 
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
-      <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center justify-between gap-3">
+    <header className="sticky top-0 z-40 border-b border-[#e2dfd6] bg-white/95 backdrop-blur-sm">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6">
+        <div className="flex h-15 items-center justify-between gap-4">
           <Link
             href="/"
-            className="flex items-center gap-2.5 text-slate-900 hover:opacity-90"
+            className="flex items-center gap-2.5 text-[#1a1c19] transition-opacity hover:opacity-85"
           >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-700 text-white shadow-sm">
-              <ShieldCheck className="h-5 w-5" />
-            </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-base font-bold tracking-tight">
-                  SCOPE
-                </span>
-                <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-blue-700 ring-1 ring-blue-200">
-                  Pilot v0
-                </span>
+            <ScopeMark />
+            <div className="leading-tight">
+              <div className="text-[15px] font-bold tracking-[-0.02em] text-[#1a1c19]">
+                SCOPE
               </div>
-              <p className="text-xs text-slate-500">
-                Pelaporan &amp; Prioritas Sarpras SD Negeri
-              </p>
+              <div className="hidden text-[11px] text-[#646964] sm:block">
+                Observasi &amp; Prioritas Sarpras SD Negeri
+              </div>
             </div>
           </Link>
 
-          <button
-            type="button"
-            onClick={resetDemoData}
-            title="Kembalikan data demo awal"
-            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-100 sm:hidden"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Reset
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
+          {/* Desktop Navigation */}
           <nav
-            aria-label="1-Click Role Switcher"
-            className="grid w-full grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1 sm:w-auto sm:flex"
+            aria-label="Navigasi Ruang Kerja"
+            className="hidden items-center gap-1 md:flex"
           >
             {ROLE_TABS.map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeRole === tab.role && pathname !== "/";
+              const isActive = activeRole === tab.role;
               return (
                 <button
                   key={tab.role}
                   type="button"
                   onClick={() => handleSwitch(tab.role, tab.href)}
                   className={cn(
-                    "flex flex-col items-center justify-center gap-0.5 rounded-lg px-2.5 py-1.5 text-center transition sm:flex-row sm:gap-2 sm:px-3",
+                    "relative rounded-md px-3.5 py-2 text-[13px] font-medium transition-colors",
                     isActive
-                      ? "bg-white text-blue-700 shadow-sm ring-1 ring-slate-200"
-                      : "text-slate-600 hover:bg-white/60 hover:text-slate-900"
+                      ? "bg-[#eaf4f2] font-semibold text-[#134e4a]"
+                      : "text-[#535853] hover:bg-[#f1efe8] hover:text-[#1a1c19]"
                   )}
                 >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span className="text-[11px] font-semibold leading-tight sm:text-xs">
-                    {tab.label}
-                  </span>
+                  {tab.label}
                 </button>
               );
             })}
           </nav>
 
-          <button
-            type="button"
-            onClick={resetDemoData}
-            title="Kembalikan data demo awal"
-            className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 sm:inline-flex"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Reset Demo
-          </button>
+          {/* Right Utilities */}
+          <div className="flex items-center gap-2.5">
+            <span
+              className="hidden items-center gap-1.5 text-[11px] font-medium text-[#646964] lg:inline-flex"
+              title={
+                dataSource === "api"
+                  ? "Data terhubung langsung dengan server SCOPE"
+                  : "Menjalankan data simulasi Kabupaten Cianjur di peramban"
+              }
+            >
+              <span
+                className={cn(
+                  "h-1.5 w-1.5 rounded-full",
+                  dataSource === "api" ? "bg-[#1b603b]" : "bg-[#b0731e]"
+                )}
+              />
+              {dataSource === "api" ? "Data Server" : "Mode Simulasi"}
+            </span>
+
+            <button
+              type="button"
+              onClick={resetDemoData}
+              title={
+                dataSource === "api"
+                  ? "Muat ulang data terbaru dari server"
+                  : "Kembalikan data simulasi ke kondisi awal"
+              }
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#e2dfd6] bg-[#faf9f5] px-2.5 py-1.5 text-xs font-medium text-[#535853] transition-colors hover:border-[#cfc9bc] hover:bg-[#f1efe8] hover:text-[#1a1c19]"
+            >
+              {dataSource === "api" ? (
+                <>
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Muat Ulang</span>
+                </>
+              ) : (
+                <>
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Reset Simulasi</span>
+                  <span className="sm:hidden">Reset</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
+
+        {/* Mobile Navigation */}
+        <nav
+          aria-label="Navigasi Ruang Kerja Mobile"
+          className="grid grid-cols-3 gap-1 border-t border-[#efede6] py-1.5 md:hidden"
+        >
+          {ROLE_TABS.map((tab) => {
+            const isActive = activeRole === tab.role;
+            return (
+              <button
+                key={tab.role}
+                type="button"
+                onClick={() => handleSwitch(tab.role, tab.href)}
+                className={cn(
+                  "rounded-md px-2 py-1.5 text-center text-xs font-medium transition-colors",
+                  isActive
+                    ? "bg-[#eaf4f2] font-semibold text-[#134e4a]"
+                    : "text-[#535853] hover:bg-[#f1efe8] hover:text-[#1a1c19]"
+                )}
+              >
+                {tab.mobileLabel}
+              </button>
+            );
+          })}
+        </nav>
       </div>
     </header>
   );
