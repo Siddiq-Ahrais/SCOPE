@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SCOPE — AI Damage Triage</title>
+  <meta name="description" content="Upload 1-5 school facility damage photos and get an AI triage recommendation for human verification." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <main>
+    <header>
+      <div class="logo" aria-hidden="true">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="url(#logoGradient)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <defs>
+            <linearGradient id="logoGradient" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#6d8bff" />
+              <stop offset="1" stop-color="#4fd1ff" />
+            </linearGradient>
+          </defs>
+          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+      </div>
+      <h1>SCOPE<span> AI Triage</span></h1>
+      <p>Initial damage and safety indication for school roofs, sanitation, and electrical systems.</p>
+      <p class="scope-note">Decision support only. Low-confidence results are flagged for manual review. Photos with identifiable faces are rejected.</p>
+    </header>
+
+    <form id="upload-form" class="card">
+      <label id="dropzone" class="dropzone" for="file-input" tabindex="0" role="button" aria-label="Upload 1 to 5 photos">
+        <input id="file-input" type="file" accept="image/*" multiple hidden />
+        <svg class="dz-icon" width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 16V4" />
+          <path d="m6 10 6-6 6 6" />
+          <path d="M4 20h16" />
+        </svg>
+        <p class="dz-title">Drop 1–5 photos here</p>
+        <p class="dz-sub">or click to browse — #1 wide shot, #2–#5 damage details</p>
+        <p class="dz-sub">Max 100 MB per photo</p>
+      </label>
+
+      <div id="preview" class="preview hidden">
+        <div id="preview-grid" class="preview-grid"></div>
+        <div class="file-meta">
+          <span id="file-summary"></span>
+          <button type="button" id="clear-btn" class="link-btn">Remove all</button>
+        </div>
+      </div>
+
+      <label class="field" for="kategori">
+        <span>Reported category (optional)</span>
+        <select id="kategori" name="kategori">
+          <option value="">Not specified</option>
+          <option value="atap">Atap (roof)</option>
+          <option value="sanitasi">Sanitasi (sanitation)</option>
+          <option value="kelistrikan">Kelistrikan (electrical)</option>
+        </select>
+      </label>
+
+      <button id="analyze-btn" type="submit" disabled>
+        <span class="btn-label">Analyze</span>
+        <span class="spinner hidden" aria-hidden="true"></span>
+      </button>
+
+      <p id="error-msg" class="error hidden" role="alert"></p>
+    </form>
+
+    <section id="result" class="card result hidden" aria-live="polite">
+      <div class="result-head">
+        <h2 id="result-title">Analysis</h2>
+        <span id="result-meta" class="chip"></span>
+      </div>
+      <div id="result-body" class="markdown"></div>
+    </section>
+
+    <footer>Prototype — photos are sent to Google Gemini for analysis. Do not upload identifiable faces.</footer>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
