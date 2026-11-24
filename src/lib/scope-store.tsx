@@ -6,6 +6,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { evaluateSchoolProximity } from "./geo";
@@ -124,6 +125,8 @@ interface ScopeContextValue extends PersistedState {
   hydrated: boolean;
   dataSource: DataSourceMode;
   kpi: KpiSummary;
+  schoolMap: ReadonlyMap<string, School>;
+  pendingCount: number;
   setRole: (role: RoleType) => void;
   submitReport: (input: SubmitReportInput) => Promise<SubmitReportResult>;
   verifyReport: (
@@ -353,6 +356,9 @@ function createPreviewAiTriage(
 
 export function ScopeProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<PersistedState>(buildInitialState);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
   const [hydrated, setHydrated] = useState(false);
   const [dataSource, setDataSource] = useState<DataSourceMode>("demo");
   const [serverKpi, setServerKpi] = useState<KpiSummary | null>(null);
@@ -484,11 +490,14 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!hydrated || dataSource === "api") return;
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Abaikan quota localStorage penuh bila terlalu banyak foto lokal
-    }
+    const timer = window.setTimeout(() => {
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch {
+        // Abaikan quota localStorage penuh bila terlalu banyak foto lokal
+      }
+    }, 180);
+    return () => window.clearTimeout(timer);
   }, [state, hydrated, dataSource]);
 
   const setRole = useCallback((role: RoleType) => {
@@ -583,7 +592,8 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
       }
 
       // Demo / offline local fallback mode
-      const school = state.schools.find((s) => s.id === input.school_id);
+      const current = stateRef.current;
+      const school = current.schools.find((s) => s.id === input.school_id);
       if (!school) {
         return {
           ok: false,
@@ -603,7 +613,7 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
-      const duplicateActive = state.reports.find(
+      const duplicateActive = current.reports.find(
         (r) =>
           r.school_id === input.school_id &&
           r.category === input.category &&
@@ -633,7 +643,7 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         input.photos
       );
 
-      const nextNum = state.reports.length + 1;
+      const nextNum = current.reports.length + 1;
       const reportId = `rep-${Date.now()}`;
       const reportCode = `SCP-2026-${String(nextNum).padStart(3, "0")}`;
 
@@ -691,7 +701,7 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         ],
       };
 
-      const computedReport = recalculateReportScores(rawReport, state.weights);
+      const computedReport = recalculateReportScores(rawReport, current.weights);
       setState((prev) => ({
         ...prev,
         reports: [computedReport, ...prev.reports],
@@ -699,17 +709,18 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
 
       return { ok: true, report: computedReport };
     },
-    [dataSource, state.schools, state.reports, state.weights]
+    [dataSource]
   );
 
   const verifyReport = useCallback(
     async (reportId: string, input: VerifyReportInput) => {
-      const target = state.reports.find((r) => r.id === reportId);
+      const current = stateRef.current;
+      const target = current.reports.find((r) => r.id === reportId);
       if (!target) {
         return { ok: false as const, error: "Laporan tidak ditemukan." };
       }
 
-      const school = state.schools.find((s) => s.id === target.school_id);
+      const school = current.schools.find((s) => s.id === target.school_id);
       if (school && input.affected_students > school.student_count) {
         return {
           ok: false as const,
@@ -828,19 +839,22 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         ],
       };
 
-      const computed = recalculateReportScores(updatedRaw, state.weights);
+      const computed = recalculateReportScores(
+        updatedRaw,
+        stateRef.current.weights
+      );
       setState((prev) => ({
         ...prev,
         reports: prev.reports.map((r) => (r.id === reportId ? computed : r)),
       }));
       return { ok: true as const, report: computed };
     },
-    [dataSource, state.reports, state.schools, state.weights]
+    [dataSource]
   );
 
   const retriageReport = useCallback(
     async (reportId: string) => {
-      const target = state.reports.find((r) => r.id === reportId);
+      const target = stateRef.current.reports.find((r) => r.id === reportId);
       if (!target) {
         return { ok: false as const, error: "Laporan tidak ditemukan." };
       }
@@ -912,19 +926,22 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         ai_needs_manual_review: previewAi.ai_confidence < 0.7,
         updated_at: new Date().toISOString(),
       };
-      const computed = recalculateReportScores(updatedRaw, state.weights);
+      const computed = recalculateReportScores(
+        updatedRaw,
+        stateRef.current.weights
+      );
       setState((prev) => ({
         ...prev,
         reports: prev.reports.map((r) => (r.id === reportId ? computed : r)),
       }));
       return { ok: true as const, report: computed };
     },
-    [dataSource, state.reports, state.weights]
+    [dataSource]
   );
 
   const transitionReportStatus = useCallback(
     async (reportId: string, input: TransitionStatusInput) => {
-      const target = state.reports.find((r) => r.id === reportId);
+      const target = stateRef.current.reports.find((r) => r.id === reportId);
       if (!target) {
         return { ok: false as const, error: "Laporan tidak ditemukan." };
       }
@@ -1059,7 +1076,10 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         ],
       };
 
-      const computed = recalculateReportScores(updatedRaw, state.weights);
+      const computed = recalculateReportScores(
+        updatedRaw,
+        stateRef.current.weights
+      );
       setState((prev) => ({
         ...prev,
         reports: prev.reports.map((r) => (r.id === reportId ? computed : r)),
@@ -1067,7 +1087,7 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
 
       return { ok: true as const };
     },
-    [dataSource, state.reports, state.weights]
+    [dataSource]
   );
 
   const updateWeights = useCallback(
@@ -1245,7 +1265,7 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      const target = state.schools.find((s) => s.id === schoolId);
+      const target = stateRef.current.schools.find((s) => s.id === schoolId);
       if (!target) {
         return { ok: false as const, error: "Sekolah tidak ditemukan." };
       }
@@ -1284,7 +1304,7 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
       }));
       return { ok: true as const };
     },
-    [dataSource, state.schools]
+    [dataSource]
   );
 
   const resetDemoData = useCallback(() => {
@@ -1301,6 +1321,16 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
       // ignore
     }
   }, [dataSource, hydrateFromBackend]);
+
+  const schoolMap = useMemo<ReadonlyMap<string, School>>(
+    () => new Map(state.schools.map((s) => [s.id, s])),
+    [state.schools]
+  );
+
+  const pendingCount = useMemo(
+    () => state.reports.filter((r) => r.status === "submitted").length,
+    [state.reports]
+  );
 
   const kpi = useMemo<KpiSummary>(() => {
     const localKpi = computeKpiSummary(state.reports, state.schools);
@@ -1320,6 +1350,8 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
       hydrated,
       dataSource,
       kpi,
+      schoolMap,
+      pendingCount,
       setRole,
       submitReport,
       verifyReport,
@@ -1335,6 +1367,8 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
       hydrated,
       dataSource,
       kpi,
+      schoolMap,
+      pendingCount,
       setRole,
       submitReport,
       verifyReport,

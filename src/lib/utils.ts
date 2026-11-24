@@ -1,9 +1,22 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
+import type { ReportStatus } from "@/lib/types";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
+
+export function clampNumber(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, val));
+}
+
+export const STATUS_DOT_COLORS: Record<ReportStatus, string> = {
+  submitted: "bg-[#8f510d]",
+  verified: "bg-[#134e4a]",
+  budgeted: "bg-[#3b428a]",
+  in_progress: "bg-[#1d4d7c]",
+  completed: "bg-[#1b603b]",
+};
 
 export function formatScoreId(value: number, decimals = 2): string {
   return value.toFixed(decimals).replace(".", ",");

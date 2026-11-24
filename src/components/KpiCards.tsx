@@ -7,8 +7,12 @@ import {
   FileCheck2,
   ShieldAlert,
 } from "lucide-react";
+import {
+  PairedComparisonBar,
+  SpringNumber,
+} from "@/components/ui/CivicPrimitives";
 import type { KpiSummary } from "@/lib/types";
-import { cn, formatScoreId } from "@/lib/utils";
+import { clampNumber, cn } from "@/lib/utils";
 
 interface KpiCardsProps {
   kpi: KpiSummary;
@@ -16,22 +20,19 @@ interface KpiCardsProps {
 }
 
 /**
- * Replicates 21st.dev Statistics Card 7 & Statistics Card 10 (@sean0205)
- * for SCOPE's 3 deterministic PRD v2.0 pilot KPIs.
+ * Deterministic PRD v2.0 pilot KPIs with SpringNumber counters and PairedComparisonBar
+ * visualizing Regular vs 3T Korwil verification speed.
  */
 export function KpiCards({ kpi, className }: KpiCardsProps) {
-  const agreementPct = Math.max(
-    0,
-    Math.min(100, kpi.ai_officer_agreement_rate ?? 0)
-  );
-  const completenessPct = Math.max(0, Math.min(100, kpi.completeness_rate));
+  const agreementPct = clampNumber(kpi.ai_officer_agreement_rate ?? 0, 0, 100);
+  const completenessPct = clampNumber(kpi.completeness_rate, 0, 100);
 
   return (
     <section
       aria-label="Ringkasan Indikator Kinerja Verifikasi"
       className={cn("grid gap-3.5 sm:grid-cols-3", className)}
     >
-      {/* KPI 1: Verification Lead Time (Reguler vs 3T) */}
+      {/* KPI 1: Verification Lead Time (Reguler vs 3T via PairedComparisonBar) */}
       <article className="flex flex-col justify-between rounded-xl border border-[#e2dfd6] bg-white p-4 sm:p-5">
         <div>
           <div className="flex items-center justify-between gap-2">
@@ -48,31 +49,27 @@ export function KpiCards({ kpi, className }: KpiCardsProps) {
             </span>
           </div>
 
-          <div className="mt-3 tabular-nums text-2xl font-bold tracking-[-0.02em] text-[#1a1c19] sm:text-[28px]">
-            {kpi.avg_lead_time_hours !== null
-              ? `${formatScoreId(kpi.avg_lead_time_hours, 1)} jam`
-              : "Belum tersedia"}
+          <div className="mt-3 text-2xl font-bold tracking-[-0.02em] text-[#1a1c19] sm:text-[28px]">
+            <SpringNumber
+              value={kpi.avg_lead_time_hours}
+              decimals={1}
+              suffix=" jam"
+              fallback="Belum tersedia"
+            />
           </div>
         </div>
 
-        <div className="mt-3.5 grid grid-cols-2 divide-x divide-[#efede6] rounded-lg border border-[#efede6] bg-[#faf9f5] py-2 text-xs">
-          <div className="px-2.5">
-            <div className="text-[11px] text-[#737873]">Jalur Reguler</div>
-            <div className="mt-0.5 font-mono font-semibold tabular-nums text-[#1a1c19]">
-              {kpi.avg_lead_time_normal_hours !== null
-                ? `${formatScoreId(kpi.avg_lead_time_normal_hours, 1)} jam`
-                : "–"}
-            </div>
-          </div>
-          <div className="px-2.5">
-            <div className="text-[11px] text-[#3b428a]">Jalur 3T (Korwil)</div>
-            <div className="mt-0.5 font-mono font-semibold tabular-nums text-[#3b428a]">
-              {kpi.avg_lead_time_3t_hours !== null
-                ? `${formatScoreId(kpi.avg_lead_time_3t_hours, 1)} jam`
-                : "–"}
-            </div>
-          </div>
-        </div>
+        <PairedComparisonBar
+          primaryLabel="Sekolah Reguler"
+          primaryValue={kpi.avg_lead_time_normal_hours}
+          primaryColorClass="bg-[#535853]"
+          secondaryLabel="Wilayah 3T (Korwil)"
+          secondaryValue={kpi.avg_lead_time_3t_hours}
+          secondaryColorClass="bg-[#3b428a]"
+          unit=" jam"
+          decimals={1}
+          className="mt-4 border-t border-[#efede6] pt-3"
+        />
       </article>
 
       {/* KPI 2: AI-Officer Agreement Rate (|ΔK| <= 1) */}
@@ -95,18 +92,24 @@ export function KpiCards({ kpi, className }: KpiCardsProps) {
             </span>
           </div>
 
-          <div className="mt-3 tabular-nums text-2xl font-bold tracking-[-0.02em] text-[#1a1c19] sm:text-[28px]">
-            {kpi.ai_officer_agreement_rate !== null
-              ? `${kpi.ai_officer_agreement_rate}%`
-              : "Belum tersedia"}
+          <div className="mt-3 text-2xl font-bold tracking-[-0.02em] text-[#1a1c19] sm:text-[28px]">
+            <SpringNumber
+              value={kpi.ai_officer_agreement_rate}
+              decimals={0}
+              suffix="%"
+              fallback="Belum tersedia"
+            />
           </div>
         </div>
 
-        <div className="mt-3.5 space-y-1.5">
+        <div className="mt-4 space-y-2 border-t border-[#efede6] pt-3">
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#f1efe8]">
             <div
-              style={{ width: `${agreementPct}%` }}
-              className="h-full rounded-full bg-[#134e4a] transition-all duration-200"
+              style={{
+                width: `${agreementPct}%`,
+                transition: "width 280ms cubic-bezier(0.22, 1, 0.36, 1)",
+              }}
+              className="h-full rounded-full bg-[#134e4a]"
             />
           </div>
           <p className="text-xs text-[#646964]">
@@ -136,22 +139,26 @@ export function KpiCards({ kpi, className }: KpiCardsProps) {
                 {kpi.fast_track_count} Darurat
               </span>
             ) : (
-              <span className="rounded-md bg-[#edf7f1] px-2 py-0.5 text-[10px] font-semibold text-[#1b603b] ring-1 ring-[#b8dfc6]">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#1b603b]">
+                <span className="h-2 w-2 rounded-full bg-[#1b603b]" />
                 Terpantau
               </span>
             )}
           </div>
 
-          <div className="mt-3 tabular-nums text-2xl font-bold tracking-[-0.02em] text-[#1a1c19] sm:text-[28px]">
-            {kpi.completeness_rate}%
+          <div className="mt-3 text-2xl font-bold tracking-[-0.02em] text-[#1a1c19] sm:text-[28px]">
+            <SpringNumber value={kpi.completeness_rate} decimals={0} suffix="%" />
           </div>
         </div>
 
-        <div className="mt-3.5 space-y-1.5">
+        <div className="mt-4 space-y-2 border-t border-[#efede6] pt-3">
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#f1efe8]">
             <div
-              style={{ width: `${completenessPct}%` }}
-              className="h-full rounded-full bg-[#1b603b] transition-all duration-200"
+              style={{
+                width: `${completenessPct}%`,
+                transition: "width 280ms cubic-bezier(0.22, 1, 0.36, 1)",
+              }}
+              className="h-full rounded-full bg-[#1b603b]"
             />
           </div>
           <p className="text-xs text-[#646964]">

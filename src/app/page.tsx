@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -8,46 +8,197 @@ import {
   Compass,
   FilePlus2,
   Globe,
+  Scale,
   ShieldAlert,
 } from "lucide-react";
 import { KpiCards } from "@/components/KpiCards";
-import { StatusBadge } from "@/components/ui/CivicPrimitives";
-import { CATEGORY_LABELS, sortVerifiedReports } from "@/lib/scoring";
+import {
+  PartitionBar,
+  SegmentedTabs,
+  SpringNumber,
+  StatusBadge,
+  type PartitionSegment,
+  type SegmentedTabOption,
+} from "@/components/ui/CivicPrimitives";
+import {
+  CATEGORY_LABELS,
+  calculatePriorityScore,
+  mapStudentsToScoreD,
+  sortVerifiedReports,
+} from "@/lib/scoring";
 import { useScopeStore } from "@/lib/scope-store";
-import { cn, formatScoreId } from "@/lib/utils";
+import { cn } from "@/lib/utils";
+
+type EquityScenario = "terpencil_3t" | "kota_besar";
+
+const SCENARIO_TABS: SegmentedTabOption<EquityScenario>[] = [
+  {
+    value: "terpencil_3t",
+    label: "SD 3T Terpencil · Rusak Berat",
+    mobileLabel: "SD 3T (42 siswa)",
+  },
+  {
+    value: "kota_besar",
+    label: "SD Kota Besar · Rusak Ringan",
+    mobileLabel: "SD Kota (400 siswa)",
+  },
+];
 
 export default function HomePage() {
-  const { reports, schools, weights, kpi, setRole, dataSource } =
-    useScopeStore();
+  const {
+    reports,
+    schools,
+    schoolMap,
+    pendingCount,
+    weights,
+    kpi,
+    setRole,
+    dataSource,
+  } = useScopeStore();
 
-  const schoolMap = useMemo(
-    () => new Map(schools.map((s) => [s.id, s])),
-    [schools]
-  );
+  const [scenario, setScenario] = useState<EquityScenario>("terpencil_3t");
+
   const topVerified = useMemo(
     () => sortVerifiedReports(reports).slice(0, 3),
     [reports]
   );
 
-  const pendingCount = reports.filter((r) => r.status === "submitted").length;
-  const remote3tCount = schools.filter((s) => s.is_remote_3t).length;
+  const remote3tCount = useMemo(
+    () => schools.filter((s) => s.is_remote_3t).length,
+    [schools]
+  );
+
   const wDamagePct = Math.round(weights.w_damage * 100);
   const wSafetyPct = Math.round(weights.w_safety * 100);
   const wStudentsPct = Math.round(weights.w_students * 100);
   const wWaitingPct = Math.round(weights.w_waiting * 100);
   const physicalSafetyPct = wDamagePct + wSafetyPct;
 
+  const weightSegments = useMemo<PartitionSegment[]>(
+    () => [
+      {
+        id: "k",
+        label: "Kerusakan (K)",
+        shortLabel: "K",
+        valuePct: wDamagePct,
+        colorClass: "bg-[#134e4a]",
+      },
+      {
+        id: "b",
+        label: "Keselamatan (B)",
+        shortLabel: "B",
+        valuePct: wSafetyPct,
+        colorClass: "bg-[#9f1d22]",
+      },
+      {
+        id: "d",
+        label: "Siswa (D)",
+        shortLabel: "D",
+        valuePct: wStudentsPct,
+        colorClass: "bg-[#3b428a]",
+      },
+      {
+        id: "t",
+        label: "Tunggu (T)",
+        shortLabel: "T",
+        valuePct: wWaitingPct,
+        colorClass: "bg-[#a16207]",
+      },
+    ],
+    [wDamagePct, wSafetyPct, wStudentsPct, wWaitingPct]
+  );
+
+  // Live anti-bias simulation using active district weights
+  const simulation = useMemo(() => {
+    const dRemote = mapStudentsToScoreD(25); // 1 -> <30 siswa terdampak langsung
+    const dUrban = mapStudentsToScoreD(28); // 1 -> ruang UKS 28 siswa (bukan total 400 siswa)
+    const remoteScore = calculatePriorityScore(5, 4, dRemote, 1, weights);
+    const urbanScore = calculatePriorityScore(1, 1, dUrban, 1, weights);
+
+    const active =
+      scenario === "terpencil_3t"
+        ? {
+            schoolName: "SD NEGERI BUDIASIH",
+            meta: "Kec. Naringgul · 42 siswa terdaftar · Wilayah 3T",
+            caseDesc:
+              "Atap ruang kelas 4 melendut dan rawan roboh — 25 siswa terdampak langsung.",
+            k: 5,
+            b: 4,
+            d: dRemote,
+            t: 1,
+            score: remoteScore,
+            tone: "teal" as const,
+          }
+        : {
+            schoolName: "SD NEGERI KOTA BESAR (CONTOH)",
+            meta: "Kec. Cianjur · 400 siswa terdaftar · Sekolah Reguler",
+            caseDesc:
+              "Kerusakan ringan pada 1 ruang UKS — 28 siswa pengguna langsung (bukan seluruh 400 siswa).",
+            k: 1,
+            b: 1,
+            d: dUrban,
+            t: 1,
+            score: urbanScore,
+            tone: "neutral" as const,
+          };
+
+    const kPart = weights.w_damage * active.k;
+    const bPart = weights.w_safety * active.b;
+    const dPart = weights.w_students * active.d;
+    const tPart = weights.w_waiting * active.t;
+    const total = Math.max(0.01, kPart + bPart + dPart + tPart);
+
+    const segments: PartitionSegment[] = [
+      {
+        id: "sim-k",
+        label: `Kerusakan (K=${active.k})`,
+        shortLabel: `K=${active.k}`,
+        valuePct: Math.round((kPart / total) * 100),
+        colorClass: "bg-[#134e4a]",
+      },
+      {
+        id: "sim-b",
+        label: `Keselamatan (B=${active.b})`,
+        shortLabel: `B=${active.b}`,
+        valuePct: Math.round((bPart / total) * 100),
+        colorClass: "bg-[#9f1d22]",
+      },
+      {
+        id: "sim-d",
+        label: `Siswa (D=${active.d})`,
+        shortLabel: `D=${active.d}`,
+        valuePct: Math.round((dPart / total) * 100),
+        colorClass: "bg-[#3b428a]",
+      },
+      {
+        id: "sim-t",
+        label: `Tunggu (T=${active.t})`,
+        shortLabel: `T=${active.t}`,
+        valuePct: Math.round((tPart / total) * 100),
+        colorClass: "bg-[#a16207]",
+      },
+    ];
+
+    return {
+      active,
+      remoteScore,
+      urbanScore,
+      delta: Number((remoteScore - urbanScore).toFixed(2)),
+      segments,
+    };
+  }, [scenario, weights]);
+
   return (
     <div className="space-y-10">
-      {/* Band 1: Asymmetric Editorial Hero + Live Situation Ledger (@isaiahbjork + @sean0205) */}
+      {/* Band 1: Asymmetric Editorial Hero + Live Situation Ledger */}
       <section className="grid gap-7 border-b border-[#e2dfd6] pb-9 lg:grid-cols-12 lg:items-start lg:gap-8">
         <div className="space-y-5 lg:col-span-7">
-          <div className="inline-flex items-center gap-2 rounded-md border border-[#b6d8d2] bg-[#eaf4f2] px-2.5 py-1 text-xs font-semibold uppercase tracking-[0.07em] text-[#134e4a]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#134e4a]" />
-            Kabupaten Cianjur · Pelengkap Data Dapodik
+          <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#134e4a]">
+            <span className="h-2 w-2 rounded-full bg-[#134e4a]" />
+            <span>Kabupaten Cianjur · Pelengkap Data Dapodik</span>
           </div>
 
-          <h1 className="text-3xl font-bold leading-[1.16] tracking-[-0.025em] text-[#1a1c19] sm:text-[38px]">
+          <h1 className="text-3xl font-bold leading-[1.15] tracking-[-0.025em] text-[#1a1c19] sm:text-[38px]">
             Perbaikan sekolah dasar dimulai dari laporan yang jujur dan terbuka.
           </h1>
 
@@ -62,7 +213,7 @@ export default function HomePage() {
             <Link
               href="/lapor"
               onClick={() => setRole("kepala_sekolah")}
-              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#134e4a] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0e3b38]"
+              className="scope-press inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#134e4a] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0e3b38]"
             >
               Laporkan Kerusakan
               <ArrowRight className="h-4 w-4" />
@@ -70,14 +221,14 @@ export default function HomePage() {
             <Link
               href="/publik"
               onClick={() => setRole("publik")}
-              className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#cfc9bc] bg-white px-4 py-2.5 text-sm font-semibold text-[#1a1c19] transition-colors hover:bg-[#f1efe8]"
+              className="scope-press inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#cfc9bc] bg-white px-4 py-2.5 text-sm font-semibold text-[#1a1c19] hover:bg-[#f1efe8]"
             >
               Lihat Papan Publik
             </Link>
             <Link
               href="/dinas"
               onClick={() => setRole("admin_dinas")}
-              className="inline-flex min-h-11 items-center gap-1.5 px-2 text-xs font-semibold text-[#134e4a] hover:underline"
+              className="scope-press inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-[#134e4a] hover:bg-[#eaf4f2]/70"
             >
               Buka Dasbor Dinas
               <ArrowRight className="h-3.5 w-3.5" />
@@ -85,13 +236,13 @@ export default function HomePage() {
           </div>
         </div>
 
-        {/* Live Situation Ledger (Statistics Card 10 Anatomy) */}
+        {/* Live Situation Ledger */}
         <aside className="overflow-hidden rounded-xl border border-[#e2dfd6] bg-white lg:col-span-5">
           <div className="flex items-center justify-between border-b border-[#efede6] bg-[#faf9f5] px-5 py-3.5">
-            <h2 className="text-xs font-semibold uppercase tracking-[0.06em] text-[#535853]">
+            <h2 className="text-xs font-semibold text-[#535853]">
               Ringkasan Kondisi Saat Ini
             </h2>
-            <span className="rounded bg-[#f1efe8] px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-[#535853]">
+            <span className="font-mono text-[11px] font-semibold tabular-nums text-[#646964]">
               Skala 1,00–5,00
             </span>
           </div>
@@ -103,15 +254,17 @@ export default function HomePage() {
                   Sekolah Terdaftar
                 </dt>
                 <dd className="mt-1 flex items-center gap-1.5 text-xs text-[#737873]">
-                  <span className="inline-flex items-center gap-1 rounded bg-[#f2f3fb] px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[#3b428a] ring-1 ring-[#cfd3ee]">
-                    <Compass className="h-2.5 w-2.5" />
-                    {remote3tCount} wilayah 3T
+                  <span className="inline-flex items-center gap-1.5 font-medium text-[#3b428a]">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#3b428a]" />
+                    <span className="font-mono tabular-nums">
+                      {remote3tCount} wilayah 3T
+                    </span>
                   </span>
-                  <span>jalur Korwil</span>
+                  <span>· jalur Korwil</span>
                 </dd>
               </div>
-              <dd className="font-mono text-lg font-bold tabular-nums text-[#1a1c19]">
-                {schools.length}{" "}
+              <dd className="font-mono text-lg font-bold text-[#1a1c19]">
+                <SpringNumber value={schools.length} decimals={0} />{" "}
                 <span className="font-sans text-xs font-medium text-[#646964]">
                   SDN
                 </span>
@@ -125,8 +278,8 @@ export default function HomePage() {
                   {kpi.verified_count} terverifikasi · {pendingCount} menunggu
                 </dd>
               </div>
-              <dd className="font-mono text-lg font-bold tabular-nums text-[#1a1c19]">
-                {kpi.total_reports}
+              <dd className="font-mono text-lg font-bold text-[#1a1c19]">
+                <SpringNumber value={kpi.total_reports} decimals={0} />
               </dd>
             </div>
 
@@ -140,13 +293,13 @@ export default function HomePage() {
                   Risiko jiwa (B = 5) ditempatkan di puncak antrean
                 </dd>
               </div>
-              <dd className="font-mono text-lg font-bold tabular-nums text-[#9f1d22]">
-                {kpi.fast_track_count}{" "}
+              <dd className="font-mono text-lg font-bold text-[#9f1d22]">
+                <SpringNumber value={kpi.fast_track_count} decimals={0} />{" "}
                 <span className="font-sans text-xs font-medium">kasus</span>
               </dd>
             </div>
 
-            <div className="space-y-2 px-5 py-3.5">
+            <div className="space-y-2.5 px-5 py-3.5">
               <div className="flex items-baseline justify-between gap-4">
                 <div>
                   <dt className="font-medium text-[#535853]">
@@ -161,27 +314,13 @@ export default function HomePage() {
                   {wDamagePct}/{wSafetyPct}/{wStudentsPct}/{wWaitingPct}
                 </dd>
               </div>
-              <div
-                aria-hidden="true"
-                className="flex h-1.5 w-full overflow-hidden rounded-full bg-[#f1efe8]"
-              >
-                <span
-                  style={{ width: `${wDamagePct}%` }}
-                  className="bg-[#134e4a]"
-                />
-                <span
-                  style={{ width: `${wSafetyPct}%` }}
-                  className="bg-[#9f1d22]"
-                />
-                <span
-                  style={{ width: `${wStudentsPct}%` }}
-                  className="bg-[#3b428a]"
-                />
-                <span
-                  style={{ width: `${wWaitingPct}%` }}
-                  className="bg-[#a16207]"
-                />
-              </div>
+              <PartitionBar
+                segments={weightSegments}
+                thresholdPct={60}
+                size="xs"
+                showLegend={false}
+                interactiveTooltip={true}
+              />
             </div>
           </dl>
         </aside>
@@ -202,7 +341,7 @@ export default function HomePage() {
         <KpiCards kpi={kpi} />
       </section>
 
-      {/* Band 3: Live Top 3 Verified Priority Snapshot */}
+      {/* Band 3: Live Top 3 Verified Priority Snapshot (Strict Max 2 Badges) */}
       {topVerified.length > 0 && (
         <section className="space-y-3">
           <div className="flex flex-wrap items-end justify-between gap-2">
@@ -229,11 +368,17 @@ export default function HomePage() {
             <div className="divide-y divide-[#efede6]">
               {topVerified.map((report, index) => {
                 const school = schoolMap.get(report.school_id);
+                const showFastTrackBadge = report.is_safety_fast_track;
+                const show3tBadge =
+                  !showFastTrackBadge && Boolean(school?.is_remote_3t);
+                const show3tInline =
+                  showFastTrackBadge && Boolean(school?.is_remote_3t);
+
                 return (
                   <div
                     key={report.id}
                     className={cn(
-                      "flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5",
+                      "flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-[#faf9f5]/80 sm:px-5",
                       report.is_safety_fast_track &&
                         "border-l-4 border-l-[#b42318] bg-[#fdfaf9]"
                     )}
@@ -254,14 +399,16 @@ export default function HomePage() {
                           <span className="font-semibold text-[#1a1c19]">
                             {school?.name ?? "Sekolah"}
                           </span>
+                          {/* Badge 1: Status */}
                           <StatusBadge status={report.status} />
-                          {report.is_safety_fast_track && (
+                          {/* Badge 2: At most 1 high-priority signal */}
+                          {showFastTrackBadge && (
                             <span className="inline-flex items-center gap-1 rounded-md bg-[#fdf2f2] px-2 py-0.5 text-[11px] font-semibold text-[#9f1d22] ring-1 ring-[#efcaca]">
                               <ShieldAlert className="h-3 w-3" />
                               Darurat B = 5
                             </span>
                           )}
-                          {school?.is_remote_3t && (
+                          {show3tBadge && (
                             <span className="inline-flex items-center gap-1 rounded-md bg-[#f2f3fb] px-2 py-0.5 text-[11px] font-semibold text-[#3b428a] ring-1 ring-[#cfd3ee]">
                               <Compass className="h-3 w-3" />
                               3T
@@ -276,13 +423,21 @@ export default function HomePage() {
                           <span>{school?.district}</span>
                           <span>·</span>
                           <span>{CATEGORY_LABELS[report.category]}</span>
+                          {show3tInline && (
+                            <>
+                              <span>·</span>
+                              <span className="font-medium text-[#3b428a]">
+                                Wilayah 3T
+                              </span>
+                            </>
+                          )}
                         </div>
                       </div>
                     </div>
 
                     <div className="ml-auto text-right">
-                      <div className="font-mono text-base font-bold tabular-nums text-[#1a1c19]">
-                        {formatScoreId(report.priority_score)}
+                      <div className="font-mono text-base font-bold text-[#1a1c19]">
+                        <SpringNumber value={report.priority_score} decimals={2} />
                         <span className="font-sans text-xs font-normal text-[#737873]">
                           {" "}
                           / 5,00
@@ -300,105 +455,211 @@ export default function HomePage() {
         </section>
       )}
 
-      {/* Band 4: Three Role Workspaces */}
-      <section className="space-y-3">
+      {/* Band 4: Asymmetric Interactive Civic Bento Grid (Magic UI pattern) */}
+      <section className="space-y-3.5">
         <div>
           <h2 className="text-base font-bold tracking-[-0.015em] text-[#1a1c19]">
-            Masuk Sesuai Peran
+            Simulasi Keadilan Prioritas &amp; Ruang Kerja
           </h2>
           <p className="text-xs text-[#646964]">
-            Pilih ruang kerja untuk melaporkan kerusakan sekolah, memverifikasi
-            temuan lapangan, atau mengaudit urutan perbaikan secara terbuka.
+            Uji bagaimana kunci bobot K + B ≥ 60% melindungi sekolah kecil di
+            wilayah 3T, lalu masuk langsung ke ruang kerja sesuai peran.
           </p>
         </div>
 
-        <div className="grid gap-4 md:grid-cols-3">
-          <Link
-            href="/lapor"
-            onClick={() => setRole("kepala_sekolah")}
-            className="group flex flex-col justify-between rounded-xl border border-[#e2dfd6] bg-white p-5 transition-colors hover:border-[#134e4a]"
-          >
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-[#737873]">
-                  01 · Kepala Sekolah
-                </span>
-                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#eaf4f2] text-[#134e4a]">
+        <div className="grid gap-4 lg:grid-cols-12">
+          {/* Left Asymmetric Feature Card (7 cols): Live Anti-Bias Priority Simulator */}
+          <div className="flex flex-col justify-between rounded-xl border border-[#e2dfd6] bg-white p-5 sm:p-6 lg:col-span-7">
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#134e4a]">
+                    <Scale className="h-4 w-4" />
+                    <span>Simulasi Anti-Bias Ukuran Sekolah</span>
+                  </div>
+                  <p className="text-xs leading-relaxed text-[#646964]">
+                    Bandingkan skor langsung antara SD kota besar rusak ringan
+                    melawan SD 3T kecil dengan kerusakan struktural berat.
+                  </p>
+                </div>
+
+                <div className="text-right">
+                  <div className="text-[11px] text-[#737873]">Skor Prioritas</div>
+                  <div
+                    className={cn(
+                      "font-mono text-2xl font-bold leading-tight tracking-[-0.02em]",
+                      simulation.active.tone === "teal"
+                        ? "text-[#134e4a]"
+                        : "text-[#535853]"
+                    )}
+                  >
+                    <SpringNumber value={simulation.active.score} decimals={2} />
+                    <span className="font-sans text-xs font-normal text-[#737873]">
+                      {" "}
+                      / 5,00
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <SegmentedTabs<EquityScenario>
+                ariaLabel="Pilih skenario perbandingan keadilan sekolah"
+                size="compact"
+                options={SCENARIO_TABS}
+                value={scenario}
+                onChange={setScenario}
+                className="grid w-full grid-cols-2"
+              />
+
+              {/* Active Scenario Ledger Detail */}
+              <div className="space-y-3 border-t border-[#efede6] pt-3.5">
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-[#1a1c19]">
+                      {simulation.active.schoolName}
+                    </h3>
+                    <span className="font-mono text-[11px] font-semibold tabular-nums text-[#535853]">
+                      K:{simulation.active.k} · B:{simulation.active.b} · D:
+                      {simulation.active.d} · T:{simulation.active.t}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-[#646964]">
+                    {simulation.active.meta}
+                  </p>
+                  <p className="mt-2 border-l-2 border-[#134e4a] pl-3 text-xs leading-relaxed text-[#343834]">
+                    {simulation.active.caseDesc}
+                  </p>
+                </div>
+
+                <PartitionBar
+                  segments={simulation.segments}
+                  thresholdPct={60}
+                  thresholdLabel={`K+B ${physicalSafetyPct}%`}
+                  size="sm"
+                  showLegend={true}
+                  interactiveTooltip={true}
+                />
+              </div>
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-[#efede6] pt-3.5 text-xs">
+              <span className="text-[#535853]">
+                Dengan bobot aktif ({wDamagePct}/{wSafetyPct}/{wStudentsPct}/
+                {wWaitingPct}), SD 3T kecil unggul{" "}
+                <strong className="font-mono font-bold text-[#134e4a]">
+                  +
+                  <SpringNumber value={simulation.delta} decimals={2} /> poin
+                </strong>
+                .
+              </span>
+              <Link
+                href="/dinas"
+                onClick={() => setRole("admin_dinas")}
+                className="inline-flex items-center gap-1 font-semibold text-[#134e4a] hover:underline"
+              >
+                Uji bobot di Dasbor
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          </div>
+
+          {/* Right Stacked Role Workspaces (5 cols) */}
+          <div className="flex flex-col justify-between gap-3 lg:col-span-5">
+            <Link
+              href="/lapor"
+              onClick={() => setRole("kepala_sekolah")}
+              className="scope-press group flex flex-1 flex-col justify-between rounded-xl border border-[#e2dfd6] bg-white p-4 transition-colors hover:border-[#134e4a]"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 text-[11px] font-semibold text-[#646964]">
+                    <span className="font-mono text-[#134e4a]">01</span>
+                    <span>Portal Kepala Sekolah</span>
+                  </div>
+                  <h3 className="mt-1 text-sm font-bold text-[#1a1c19]">
+                    Lapor Kerusakan dari Lapangan
+                  </h3>
+                  <p className="mt-1 text-xs leading-relaxed text-[#535853]">
+                    1–5 foto terkompresi ≤ 200 KB, kuas sensor wajah lokal, dan
+                    toleransi sinyal desa &gt; 500 m.
+                  </p>
+                </div>
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#eaf4f2] text-[#134e4a]">
                   <FilePlus2 className="h-4 w-4" />
                 </span>
               </div>
-              <h3 className="mt-3 text-base font-bold text-[#1a1c19]">
-                Portal Pelaporan Sekolah
-              </h3>
-              <p className="mt-2 text-[13px] leading-relaxed text-[#535853]">
-                Kirim laporan kerusakan atap, sanitasi, atau kelistrikan dari
-                ponsel dengan 1–5 foto terkompresi ≤ 200 KB, kuas sensor wajah
-                siswa, dan toleransi sinyal 3T di luar 500 m.
-              </p>
-            </div>
-            <div className="mt-5 flex items-center justify-between border-t border-[#efede6] pt-3 text-xs font-semibold text-[#134e4a]">
-              <span>Buka formulir laporan</span>
-              <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-            </div>
-          </Link>
+              <div className="mt-3 flex items-center justify-between border-t border-[#efede6] pt-2.5 text-xs font-semibold text-[#134e4a]">
+                <span>Buka formulir pelaporan</span>
+                <ArrowRight className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-1" />
+              </div>
+            </Link>
 
-          <Link
-            href="/dinas"
-            onClick={() => setRole("admin_dinas")}
-            className="group flex flex-col justify-between rounded-xl border border-[#e2dfd6] bg-white p-5 transition-colors hover:border-[#134e4a]"
-          >
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-[#737873]">
-                  02 · Dinas Pendidikan &amp; Korwil 3T
-                </span>
-                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#eaf4f2] text-[#134e4a]">
+            <Link
+              href="/dinas"
+              onClick={() => setRole("admin_dinas")}
+              className="scope-press group flex flex-1 flex-col justify-between rounded-xl border border-[#e2dfd6] bg-white p-4 transition-colors hover:border-[#134e4a]"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-[#646964]">
+                    <span className="font-mono text-[#134e4a]">02</span>
+                    <span>Dinas Pendidikan &amp; Korwil 3T</span>
+                    {pendingCount > 0 && (
+                      <span className="rounded bg-[#fef8ec] px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-[#8f510d] ring-1 ring-[#eed39d]">
+                        {pendingCount} menunggu verifikasi
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="mt-1 text-sm font-bold text-[#1a1c19]">
+                    Dasbor Verifikasi &amp; Bobot Prioritas
+                  </h3>
+                  <p className="mt-1 text-xs leading-relaxed text-[#535853]">
+                    Nilai K dan B tanpa anchoring bias, kelola 5 tahap
+                    perbaikan, dan audit perubahan bobot.
+                  </p>
+                </div>
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#eaf4f2] text-[#134e4a]">
                   <ClipboardCheck className="h-4 w-4" />
                 </span>
               </div>
-              <h3 className="mt-3 text-base font-bold text-[#1a1c19]">
-                Dasbor Verifikasi &amp; Prioritas
-              </h3>
-              <p className="mt-2 text-[13px] leading-relaxed text-[#535853]">
-                Tinjau bukti foto dan daftar periksa tanpa bias estimasi awal,
-                tetapkan nilai K dan B secara mandiri, atur bobot dengan batas
-                kewajaran, dan kelola 5 tahap perbaikan.
-              </p>
-            </div>
-            <div className="mt-5 flex items-center justify-between border-t border-[#efede6] pt-3 text-xs font-semibold text-[#134e4a]">
-              <span>Buka dasbor verifikasi</span>
-              <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-            </div>
-          </Link>
+              <div className="mt-3 flex items-center justify-between border-t border-[#efede6] pt-2.5 text-xs font-semibold text-[#134e4a]">
+                <span>Buka antrean verifikasi</span>
+                <ArrowRight className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-1" />
+              </div>
+            </Link>
 
-          <Link
-            href="/publik"
-            onClick={() => setRole("publik")}
-            className="group flex flex-col justify-between rounded-xl border border-[#e2dfd6] bg-white p-5 transition-colors hover:border-[#134e4a]"
-          >
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-[#737873]">
-                  03 · Orang Tua &amp; Masyarakat
-                </span>
-                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#eaf4f2] text-[#134e4a]">
+            <Link
+              href="/publik"
+              onClick={() => setRole("publik")}
+              className="scope-press group flex flex-1 flex-col justify-between rounded-xl border border-[#e2dfd6] bg-white p-4 transition-colors hover:border-[#134e4a]"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-[#646964]">
+                    <span className="font-mono text-[#134e4a]">03</span>
+                    <span>Orang Tua &amp; Masyarakat</span>
+                    <span className="font-mono text-[10px] font-semibold tabular-nums text-[#1b603b]">
+                      · {kpi.verified_count} terverifikasi
+                    </span>
+                  </div>
+                  <h3 className="mt-1 text-sm font-bold text-[#1a1c19]">
+                    Papan Transparansi &amp; Audit Sosial
+                  </h3>
+                  <p className="mt-1 text-xs leading-relaxed text-[#535853]">
+                    Urutan resmi terpisah dari laporan baru, lengkap dengan
+                    geser foto sebelum–sesudah perbaikan.
+                  </p>
+                </div>
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#eaf4f2] text-[#134e4a]">
                   <Globe className="h-4 w-4" />
                 </span>
               </div>
-              <h3 className="mt-3 text-base font-bold text-[#1a1c19]">
-                Papan Transparansi Publik
-              </h3>
-              <p className="mt-2 text-[13px] leading-relaxed text-[#535853]">
-                Pantau urutan resmi sekolah yang telah terverifikasi terpisah
-                dari laporan baru masuk, lengkap dengan penjelasan peringkat,
-                foto terbuka bebas wajah siswa, dan bukti selesai.
-              </p>
-            </div>
-            <div className="mt-5 flex items-center justify-between border-t border-[#efede6] pt-3 text-xs font-semibold text-[#134e4a]">
-              <span>Pantau antrean publik</span>
-              <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-            </div>
-          </Link>
+              <div className="mt-3 flex items-center justify-between border-t border-[#efede6] pt-2.5 text-xs font-semibold text-[#134e4a]">
+                <span>Pantau antrean publik</span>
+                <ArrowRight className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-1" />
+              </div>
+            </Link>
+          </div>
         </div>
       </section>
 

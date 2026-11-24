@@ -5,16 +5,14 @@ import {
   AlertTriangle,
   Building2,
   ClipboardList,
-  Compass,
+  FilterX,
   LayoutGrid,
   LayoutList,
-  MapPin,
   RotateCcw,
   Save,
   Scale,
   Search,
   ShieldAlert,
-  UserCheck,
 } from "lucide-react";
 import { KpiCards } from "@/components/KpiCards";
 import { PriorityExplainCard } from "@/components/PriorityExplainCard";
@@ -23,7 +21,10 @@ import { WeightConfigPanel } from "@/components/WeightConfigPanel";
 import {
   BookmarkTabs,
   CivicAlert,
+  SegmentedTabs,
+  SpringNumber,
   StatusBadge,
+  type SegmentedTabOption,
 } from "@/components/ui/CivicPrimitives";
 import { formatDistance } from "@/lib/geo";
 import {
@@ -33,7 +34,7 @@ import {
 } from "@/lib/scoring";
 import { useScopeStore } from "@/lib/scope-store";
 import type { DamageCategory, ReportStatus, School } from "@/lib/types";
-import { cn, formatScoreId } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 
 type DinasTab = "antrean" | "bobot" | "sekolah";
 type TriageViewMode = "table" | "cards";
@@ -44,8 +45,21 @@ type SpecialFilter =
   | "outside_500m"
   | "remote_3t";
 
+const VIEW_MODE_OPTIONS: SegmentedTabOption<TriageViewMode>[] = [
+  {
+    value: "table",
+    label: "Tabel",
+    icon: <LayoutList className="h-3.5 w-3.5" />,
+  },
+  {
+    value: "cards",
+    label: "Kartu",
+    icon: <LayoutGrid className="h-3.5 w-3.5" />,
+  },
+];
+
 export default function DinasPage() {
-  const { reports, schools, kpi, updateSchool } = useScopeStore();
+  const { reports, schools, schoolMap, kpi, updateSchool } = useScopeStore();
   const [activeTab, setActiveTab] = useState<DinasTab>("antrean");
   const [viewMode, setViewMode] = useState<TriageViewMode>("table");
 
@@ -69,11 +83,6 @@ export default function DinasPage() {
     ok: boolean;
     message: string;
   } | null>(null);
-
-  const schoolMap = useMemo(
-    () => new Map(schools.map((s) => [s.id, s])),
-    [schools]
-  );
 
   // Live faceted filter counts
   const chipCounts = useMemo(() => {
@@ -187,6 +196,13 @@ export default function DinasPage() {
     statusFilter !== "all" ||
     specialFilter !== "all";
 
+  const resetAllFilters = () => {
+    setSearchQuery("");
+    setCategoryFilter("all");
+    setStatusFilter("all");
+    setSpecialFilter("all");
+  };
+
   const selectedReport =
     reports.find((r) => r.id === selectedReportId) ?? null;
 
@@ -246,7 +262,7 @@ export default function DinasPage() {
                   type="button"
                   onClick={() => setSelectedReportId(report.id)}
                   className={cn(
-                    "min-h-9 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors",
+                    "scope-press min-h-9 rounded-lg px-3.5 py-1.5 text-xs font-semibold",
                     report.status === "submitted"
                       ? "bg-[#134e4a] text-white hover:bg-[#0e3b38]"
                       : "border border-[#cfc9bc] bg-white text-[#1a1c19] hover:bg-[#f1efe8]"
@@ -268,7 +284,7 @@ export default function DinasPage() {
     <div className="space-y-6">
       {/* Editorial Header */}
       <header className="border-b border-[#e2dfd6] pb-5">
-        <div className="text-xs font-semibold uppercase tracking-[0.08em] text-[#134e4a]">
+        <div className="text-xs font-semibold text-[#134e4a]">
           Dinas Pendidikan &amp; Korwil 3T
         </div>
         <h1 className="mt-1.5 text-2xl font-bold tracking-[-0.02em] text-[#1a1c19] sm:text-3xl">
@@ -283,7 +299,7 @@ export default function DinasPage() {
 
       <KpiCards kpi={kpi} />
 
-      {/* Bookmark-Style Dossier Tabs (@k3menn) */}
+      {/* Bookmark-Style Dossier Tabs with Sliding Accent Rail */}
       <BookmarkTabs
         ariaLabel="Sub-ruang kerja Dinas Pendidikan"
         value={activeTab}
@@ -312,7 +328,7 @@ export default function DinasPage() {
       {/* Tab 1: Triage Queue */}
       {activeTab === "antrean" && (
         <div className="space-y-4">
-          {/* Faceted Filter Toolbar (@felipemenezes098 + @sean0205) */}
+          {/* Faceted Filter Toolbar */}
           <div className="space-y-3 rounded-xl border border-[#e2dfd6] bg-white p-3.5 sm:p-4">
             <div className="flex flex-wrap items-center gap-1.5">
               {specialChips.map((chip) => {
@@ -321,11 +337,12 @@ export default function DinasPage() {
                   <button
                     key={chip.id}
                     type="button"
+                    aria-pressed={isSelected}
                     onClick={() => setSpecialFilter(chip.id)}
                     className={cn(
-                      "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors",
+                      "scope-press inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium",
                       isSelected
-                        ? "bg-[#134e4a] font-semibold text-white"
+                        ? "bg-[#134e4a] font-semibold text-white shadow-xs"
                         : "bg-[#f1efe8] text-[#535853] hover:bg-[#e7e4dc] hover:text-[#1a1c19]"
                     )}
                   >
@@ -394,16 +411,11 @@ export default function DinasPage() {
               {hasActiveFilters && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setSearchQuery("");
-                    setCategoryFilter("all");
-                    setStatusFilter("all");
-                    setSpecialFilter("all");
-                  }}
-                  className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold text-[#134e4a] hover:bg-[#eaf4f2]"
+                  onClick={resetAllFilters}
+                  className="scope-press inline-flex min-h-9 items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold text-[#134e4a] hover:bg-[#eaf4f2]"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  Hapus Filter
+                  Atur Ulang Filter
                 </button>
               )}
 
@@ -416,46 +428,41 @@ export default function DinasPage() {
                   laporan
                 </span>
 
-                {/* Desktop View Toggle: Tabel vs Kartu */}
-                <div
-                  role="group"
-                  aria-label="Mode tampilan antrean"
-                  className="hidden items-center rounded-lg border border-[#e2dfd6] bg-[#f1efe8] p-0.5 md:inline-flex"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setViewMode("table")}
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-                      viewMode === "table"
-                        ? "bg-white font-semibold text-[#134e4a] shadow-xs ring-1 ring-[#cfc9bc]/70"
-                        : "text-[#535853] hover:text-[#1a1c19]"
-                    )}
-                  >
-                    <LayoutList className="h-3.5 w-3.5" />
-                    Tabel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setViewMode("cards")}
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-                      viewMode === "cards"
-                        ? "bg-white font-semibold text-[#134e4a] shadow-xs ring-1 ring-[#cfc9bc]/70"
-                        : "text-[#535853] hover:text-[#1a1c19]"
-                    )}
-                  >
-                    <LayoutGrid className="h-3.5 w-3.5" />
-                    Kartu
-                  </button>
+                {/* Desktop View Toggle: SlidingPillTabs Tabel vs Kartu */}
+                <div className="hidden md:block">
+                  <SegmentedTabs<TriageViewMode>
+                    ariaLabel="Mode tampilan antrean"
+                    size="compact"
+                    options={VIEW_MODE_OPTIONS}
+                    value={viewMode}
+                    onChange={setViewMode}
+                  />
                 </div>
               </div>
             </div>
           </div>
 
           {sortedQueue.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[#cfc9bc] bg-white p-10 text-center text-sm text-[#646964]">
-              Tidak ada laporan yang sesuai dengan filter pencarian saat ini.
+            /* Upgraded Empty Filter State (21st.dev @cnippet-dev/empty) */
+            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#cfc9bc] bg-white px-6 py-12 text-center">
+              <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#e2dfd6] bg-[#faf9f5] text-[#646964]">
+                <FilterX className="h-5 w-5" />
+              </span>
+              <h3 className="mt-3.5 text-sm font-bold text-[#1a1c19]">
+                Tidak ada laporan yang cocok
+              </h3>
+              <p className="mt-1 max-w-sm text-xs leading-relaxed text-[#646964]">
+                Ubah kata kunci pencarian atau atur ulang filter kategori dan
+                status.
+              </p>
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="scope-press mt-4 inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#134e4a] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0e3b38]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Atur Ulang Filter
+              </button>
             </div>
           ) : viewMode === "cards" ? (
             renderCardList()
@@ -464,7 +471,7 @@ export default function DinasPage() {
               {/* Mobile Card Fallback (< md) */}
               {renderCardList("md:hidden")}
 
-              {/* High-Density Triage Data Grid (>= md, @felipemenezes098 + @sean0205) */}
+              {/* High-Density Hairline Triage Table (>= md, Strict Max 2 Badges per Row) */}
               <div className="hidden overflow-hidden rounded-xl border border-[#e2dfd6] bg-white md:block">
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-left text-xs">
@@ -494,23 +501,27 @@ export default function DinasPage() {
                         return (
                           <tr
                             key={report.id}
+                            onClick={() => setSelectedReportId(report.id)}
                             className={cn(
-                              "align-top transition-colors hover:bg-[#faf9f5]",
+                              "cursor-pointer align-top transition-colors hover:bg-[#faf9f5]",
                               report.is_safety_fast_track &&
                                 "border-l-4 border-l-[#b42318] bg-[#fdfaf9]"
                             )}
                           >
-                            {/* Col 1: Priority Score + Emergency Flag */}
+                            {/* Col 1: Priority Score + At Most 1 Emergency Badge */}
                             <td className="px-4 py-3.5">
                               <div
                                 className={cn(
-                                  "font-mono text-base font-bold tabular-nums",
+                                  "font-mono text-base font-bold",
                                   report.is_safety_fast_track
                                     ? "text-[#9f1d22]"
                                     : "text-[#1a1c19]"
                                 )}
                               >
-                                {formatScoreId(report.priority_score)}
+                                <SpringNumber
+                                  value={report.priority_score}
+                                  decimals={2}
+                                />
                                 <span className="font-sans text-[11px] font-normal text-[#737873]">
                                   /5,00
                                 </span>
@@ -532,7 +543,7 @@ export default function DinasPage() {
                               )}
                             </td>
 
-                            {/* Col 2: School + Code + 3T */}
+                            {/* Col 2: School + Code + Subtle Indigo Dot for 3T */}
                             <td className="px-4 py-3.5">
                               <div className="font-semibold text-[#1a1c19]">
                                 {school?.name ?? "Sekolah"}
@@ -545,90 +556,105 @@ export default function DinasPage() {
                                 <span>{school?.district}</span>
                               </div>
                               {school?.is_remote_3t && (
-                                <span className="mt-1 inline-flex items-center gap-1 rounded bg-[#f2f3fb] px-1.5 py-0.5 text-[10px] font-semibold text-[#3b428a] ring-1 ring-[#cfd3ee]">
-                                  <Compass className="h-2.5 w-2.5" />
+                                <div className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-medium text-[#3b428a]">
+                                  <span
+                                    aria-hidden="true"
+                                    className="h-1.5 w-1.5 rounded-full bg-[#3b428a]"
+                                  />
                                   Wilayah 3T
-                                </span>
+                                </div>
                               )}
                             </td>
 
-                            {/* Col 3: Category & Photo Proof */}
+                            {/* Col 3: Category & Photo Proof (Hairline Metadata) */}
                             <td className="px-4 py-3.5">
                               <div className="font-medium text-[#1a1c19]">
                                 {CATEGORY_LABELS[report.category]}
                               </div>
-                              <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                                <span className="rounded bg-[#f1efe8] px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[#535853]">
+                              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[#646964]">
+                                <span className="font-mono font-semibold tabular-nums text-[#535853]">
                                   {report.photos_json.length} foto
                                 </span>
-                                <span className="text-[11px] text-[#646964]">
+                                <span>·</span>
+                                <span>
                                   {report.ai_status === "fallback_manual"
                                     ? "Fallback manual"
                                     : `AI: ${report.ai_severity ?? "–"}`}
                                 </span>
                               </div>
+                              {report.completion_photos_json.length > 0 && (
+                                <div className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-medium text-[#1b603b]">
+                                  <span
+                                    aria-hidden="true"
+                                    className="h-1.5 w-1.5 rounded-full bg-[#1b603b]"
+                                  />
+                                  {report.completion_photos_json.length} bukti
+                                  selesai
+                                </div>
+                              )}
                             </td>
 
-                            {/* Col 4: K B D T Inline Monospace Strip */}
+                            {/* Col 4: Unified Monospace K·B·D·T Strip */}
                             <td className="px-4 py-3.5">
-                              <div className="flex flex-wrap items-center gap-1 font-mono text-[11px] font-semibold tabular-nums">
-                                <span className="rounded border border-[#e2dfd6] bg-[#faf9f5] px-1.5 py-0.5 text-[#1a1c19]">
-                                  K:{effectiveK}
-                                </span>
+                              <div className="inline-flex items-center gap-1.5 rounded-md border border-[#efede6] bg-[#faf9f5] px-2 py-1 font-mono text-[11px] font-semibold tabular-nums text-[#1a1c19]">
+                                <span>K:{effectiveK}</span>
+                                <span className="text-[#cfc9bc]">·</span>
                                 <span
-                                  className={cn(
-                                    "rounded border px-1.5 py-0.5",
+                                  className={
                                     effectiveB === 5
-                                      ? "border-[#efcaca] bg-[#fdf2f2] text-[#9f1d22]"
-                                      : "border-[#e2dfd6] bg-[#faf9f5] text-[#1a1c19]"
-                                  )}
+                                      ? "text-[#9f1d22]"
+                                      : undefined
+                                  }
                                 >
                                   B:{effectiveB}
                                 </span>
-                                <span className="rounded border border-[#e2dfd6] bg-[#faf9f5] px-1.5 py-0.5 text-[#1a1c19]">
-                                  D:{report.score_d}
-                                </span>
-                                <span className="rounded border border-[#e2dfd6] bg-[#faf9f5] px-1.5 py-0.5 text-[#1a1c19]">
-                                  T:{report.score_t}
-                                </span>
+                                <span className="text-[#cfc9bc]">·</span>
+                                <span>D:{report.score_d}</span>
+                                <span className="text-[#cfc9bc]">·</span>
+                                <span>T:{report.score_t}</span>
                               </div>
-                              <div className="mt-1 flex items-center gap-1.5 text-[10px]">
-                                <span
-                                  className={cn(
-                                    "rounded px-1.5 py-0.2 font-mono font-semibold",
-                                    isFinal
-                                      ? "bg-[#e7e4dc] text-[#1a1c19]"
-                                      : "bg-[#fef8ec] text-[#8f510d]"
-                                  )}
-                                >
+                              <div className="mt-1 flex items-center gap-1.5 text-[11px] text-[#737873]">
+                                <span className="font-mono font-semibold text-[#535853]">
                                   {isFinal ? "Final" : "Est."}
                                 </span>
-                                <span className="font-mono tabular-nums text-[#737873]">
+                                <span>·</span>
+                                <span className="font-mono tabular-nums">
                                   {report.affected_students} siswa
                                 </span>
                               </div>
                             </td>
 
-                            {/* Col 5: Field Signals (GPS, Manual Review, Tier) */}
+                            {/* Col 5: Field Signals (Semantic Dots + Clean Text) */}
                             <td className="px-4 py-3.5">
-                              <div className="flex flex-col items-start gap-1">
+                              <div className="flex flex-col items-start gap-1 text-[11px]">
                                 <span
                                   className={cn(
-                                    "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ring-1",
+                                    "inline-flex items-center gap-1.5 font-medium tabular-nums",
                                     report.location_verified
-                                      ? "bg-[#edf7f1] text-[#1b603b] ring-[#b8dfc6]"
-                                      : "bg-[#fef8ec] text-[#8f510d] ring-[#eed39d]"
+                                      ? "text-[#1b603b]"
+                                      : "text-[#8f510d]"
                                   )}
                                 >
-                                  <MapPin className="h-2.5 w-2.5" />
+                                  <span
+                                    aria-hidden="true"
+                                    className={cn(
+                                      "h-1.5 w-1.5 shrink-0 rounded-full",
+                                      report.location_verified
+                                        ? "bg-[#1b603b]"
+                                        : "bg-[#8f510d]"
+                                    )}
+                                  />
                                   {report.location_verified
                                     ? `≤ 500 m (${formatDistance(report.distance_from_school_m)})`
                                     : `> 500 m (${formatDistance(report.distance_from_school_m)})`}
                                 </span>
 
                                 {report.ai_needs_manual_review && (
-                                  <span className="inline-flex items-center gap-1 rounded bg-[#fef8ec] px-1.5 py-0.5 text-[10px] font-medium text-[#8f510d] ring-1 ring-[#eed39d]">
-                                    <UserCheck className="h-2.5 w-2.5" />
+                                  <span className="inline-flex items-center gap-1.5 font-medium text-[#8f510d]">
+                                    <span
+                                      aria-hidden="true"
+                                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#8f510d]"
+                                    />
                                     Telaah Manual
                                   </span>
                                 )}
@@ -644,7 +670,7 @@ export default function DinasPage() {
                               </div>
                             </td>
 
-                            {/* Col 6: Status */}
+                            {/* Col 6: Status (Badge #2 max in row) */}
                             <td className="px-4 py-3.5">
                               <StatusBadge status={report.status} />
                             </td>
@@ -653,9 +679,12 @@ export default function DinasPage() {
                             <td className="px-4 py-3.5 text-right">
                               <button
                                 type="button"
-                                onClick={() => setSelectedReportId(report.id)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedReportId(report.id);
+                                }}
                                 className={cn(
-                                  "min-h-8 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+                                  "scope-press min-h-8 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold",
                                   report.status === "submitted"
                                     ? "bg-[#134e4a] text-white hover:bg-[#0e3b38]"
                                     : "border border-[#cfc9bc] bg-white text-[#1a1c19] hover:bg-[#f1efe8]"
@@ -681,7 +710,7 @@ export default function DinasPage() {
       {/* Tab 2: Priority Weights & Audit Trail */}
       {activeTab === "bobot" && <WeightConfigPanel />}
 
-      {/* Tab 3: School Directory Governance (@sean0205 Data Grid Table) */}
+      {/* Tab 3: School Directory Governance */}
       {activeTab === "sekolah" && (
         <section className="overflow-hidden rounded-xl border border-[#e2dfd6] bg-white">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#efede6] bg-[#faf9f5] p-5">
@@ -808,13 +837,13 @@ export default function DinasPage() {
                   <button
                     type="button"
                     onClick={() => setEditingSchool(null)}
-                    className="min-h-9 rounded-lg border border-[#cfc9bc] bg-white px-3.5 py-1.5 font-semibold text-[#535853] hover:bg-[#f1efe8]"
+                    className="scope-press min-h-9 rounded-lg border border-[#cfc9bc] bg-white px-3.5 py-1.5 font-semibold text-[#535853] hover:bg-[#f1efe8]"
                   >
                     Batal
                   </button>
                   <button
                     type="submit"
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#134e4a] px-3.5 py-1.5 font-semibold text-white hover:bg-[#0e3b38]"
+                    className="scope-press inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#134e4a] px-3.5 py-1.5 font-semibold text-white hover:bg-[#0e3b38]"
                   >
                     <Save className="h-3.5 w-3.5" />
                     Simpan Perubahan
@@ -862,17 +891,12 @@ export default function DinasPage() {
                           <span className="font-mono font-semibold tabular-nums text-[#1a1c19]">
                             {sch.student_count}
                           </span>{" "}
-                          <span
-                            className={cn(
-                              "ml-1 rounded px-1.5 py-0.5 text-[10px] font-medium",
-                              sch.student_count_source === "referensi_publik"
-                                ? "bg-[#f1efe8] text-[#646964]"
-                                : "bg-[#eaf4f2] text-[#134e4a]"
-                            )}
-                          >
+                          <span className="ml-1 text-[11px] text-[#646964]">
+                            (
                             {sch.student_count_source === "referensi_publik"
                               ? "Referensi"
                               : "Diperbarui Dinas"}
+                            )
                           </span>
                         </td>
                         <td className="px-3.5 py-3 font-mono text-[11px] tabular-nums text-[#646964]">
@@ -880,8 +904,11 @@ export default function DinasPage() {
                         </td>
                         <td className="px-3.5 py-3">
                           {sch.is_remote_3t ? (
-                            <span className="inline-flex items-center gap-1 rounded bg-[#f2f3fb] px-2 py-0.5 text-[11px] font-semibold text-[#3b428a] ring-1 ring-[#cfd3ee]">
-                              <Compass className="h-3 w-3" />
+                            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#3b428a]">
+                              <span
+                                aria-hidden="true"
+                                className="h-2 w-2 rounded-full bg-[#3b428a]"
+                              />
                               Wilayah 3T
                             </span>
                           ) : (
@@ -892,7 +919,7 @@ export default function DinasPage() {
                           <button
                             type="button"
                             onClick={() => openSchoolEditor(sch)}
-                            className="rounded-lg border border-[#cfc9bc] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1a1c19] transition-colors hover:bg-[#f1efe8]"
+                            className="scope-press rounded-lg border border-[#cfc9bc] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1a1c19] hover:bg-[#f1efe8]"
                           >
                             Ubah Data
                           </button>

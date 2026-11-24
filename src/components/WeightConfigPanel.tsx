@@ -1,9 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useMemo, useState } from "react";
 import {
   ChevronDown,
-  ChevronUp,
   History,
   Minus,
   Plus,
@@ -11,18 +10,25 @@ import {
   Save,
   Scale,
 } from "lucide-react";
-import { CivicAlert } from "@/components/ui/CivicPrimitives";
+import {
+  CivicAlert,
+  CollapsibleDisclosure,
+  PartitionBar,
+  SpringNumber,
+  type PartitionSegment,
+} from "@/components/ui/CivicPrimitives";
 import { validateWeightGuardrails } from "@/lib/scoring";
 import { useScopeStore } from "@/lib/scope-store";
 import { cn, formatActorRoleLabel, formatDateTimeId } from "@/lib/utils";
 
 /**
- * Replicates 21st.dev Increment Slider (@coss.com p-slider-14) + Inline Slider (@sidiora-labs)
- * + Changelog Timeline (@shadcnui-blocks timeline-06) + Alert (@coss.com).
+ * Interactive Weight Config Panel with shared PartitionBar (60% K+B guardrail tick),
+ * SpringNumber readouts, tactile -5%/+5% sliders, and CollapsibleDisclosure audit log.
  */
 export function WeightConfigPanel() {
   const { weights, weightHistory, updateWeights, resetWeightsToDefault } =
     useScopeStore();
+  const auditId = useId();
 
   const [dPct, setDPct] = useState(Math.round(weights.w_damage * 100));
   const [bPct, setBPct] = useState(Math.round(weights.w_safety * 100));
@@ -69,54 +75,70 @@ export function WeightConfigPanel() {
     setTimeout(() => setFeedback(null), 4000);
   };
 
-  const controls = [
-    {
-      label: "Kerusakan Fisik (K)",
-      code: "w₁",
-      min: 25,
-      max: 70,
-      value: dPct,
-      setter: setDPct,
-      hint: "Min. 25%",
-      barColor: "bg-[#134e4a]",
-      textColor: "text-[#134e4a]",
-    },
-    {
-      label: "Risiko Keselamatan (B)",
-      code: "w₂",
-      min: 25,
-      max: 70,
-      value: bPct,
-      setter: setBPct,
-      hint: "Min. 25%",
-      barColor: "bg-[#9f1d22]",
-      textColor: "text-[#9f1d22]",
-    },
-    {
-      label: "Siswa Terdampak (D)",
-      code: "w₃",
-      min: 5,
-      max: 25,
-      value: sPct,
-      setter: setSPct,
-      hint: "5%–25%",
-      barColor: "bg-[#3b428a]",
-      textColor: "text-[#3b428a]",
-    },
-    {
-      label: "Lama Tunggu (T)",
-      code: "w₄",
-      min: 5,
-      max: 25,
-      value: tPct,
-      setter: setTPct,
-      hint: "5%–25%",
-      barColor: "bg-[#a16207]",
-      textColor: "text-[#8f510d]",
-    },
-  ];
+  const controls = useMemo(
+    () => [
+      {
+        id: "k",
+        label: "Kerusakan Fisik (K)",
+        code: "w₁",
+        min: 25,
+        max: 70,
+        value: dPct,
+        setter: setDPct,
+        hint: "Min. 25%",
+        barColor: "bg-[#134e4a]",
+        textColor: "text-[#134e4a]",
+      },
+      {
+        id: "b",
+        label: "Risiko Keselamatan (B)",
+        code: "w₂",
+        min: 25,
+        max: 70,
+        value: bPct,
+        setter: setBPct,
+        hint: "Min. 25%",
+        barColor: "bg-[#9f1d22]",
+        textColor: "text-[#9f1d22]",
+      },
+      {
+        id: "d",
+        label: "Siswa Terdampak (D)",
+        code: "w₃",
+        min: 5,
+        max: 25,
+        value: sPct,
+        setter: setSPct,
+        hint: "5%–25%",
+        barColor: "bg-[#3b428a]",
+        textColor: "text-[#3b428a]",
+      },
+      {
+        id: "t",
+        label: "Lama Tunggu (T)",
+        code: "w₄",
+        min: 5,
+        max: 25,
+        value: tPct,
+        setter: setTPct,
+        hint: "5%–25%",
+        barColor: "bg-[#a16207]",
+        textColor: "text-[#8f510d]",
+      },
+    ],
+    [dPct, bPct, sPct, tPct]
+  );
 
-  const barTotal = Math.max(1, totalPct);
+  const partitionSegments = useMemo<PartitionSegment[]>(
+    () =>
+      controls.map((c) => ({
+        id: c.id,
+        label: c.label,
+        valuePct: c.value,
+        colorClass: c.barColor,
+      })),
+    [controls]
+  );
 
   return (
     <div className="space-y-5">
@@ -139,147 +161,136 @@ export function WeightConfigPanel() {
 
           <button
             type="button"
+            aria-expanded={showHistory}
+            aria-controls={auditId}
             onClick={() => setShowHistory((v) => !v)}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#e2dfd6] bg-[#faf9f5] px-3 py-1.5 text-xs font-semibold text-[#535853] transition-colors hover:bg-[#f1efe8] hover:text-[#1a1c19]"
+            className="scope-press inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#e2dfd6] bg-[#faf9f5] px-3 py-1.5 text-xs font-semibold text-[#535853] hover:bg-[#f1efe8] hover:text-[#1a1c19]"
           >
             <History className="h-3.5 w-3.5 text-[#134e4a]" />
             Log Audit ({weightHistory.length})
-            {showHistory ? (
-              <ChevronUp className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5" />
-            )}
+            <ChevronDown
+              className={cn(
+                "h-3.5 w-3.5 transition-transform duration-200",
+                showHistory && "rotate-180"
+              )}
+            />
           </button>
         </div>
 
-        {/* 4-Color Stacked Composition Bar with 60% Threshold Marker */}
-        <div className="mt-5 space-y-2">
-          <div className="relative pt-4">
-            {/* 60% Physical + Safety Threshold Tick */}
-            <div
-              style={{ left: "60%" }}
-              className="pointer-events-none absolute top-0 z-10 -translate-x-1/2 text-center"
-            >
-              <span className="block rounded bg-[#f1efe8] px-1.5 py-0.2 font-mono text-[10px] font-semibold tabular-nums text-[#535853] ring-1 ring-[#cfc9bc]">
-                Min. K+B 60%
-              </span>
-              <span className="mx-auto block h-4 w-[2px] bg-[#1a1c19]/70" />
-            </div>
-
-            <div className="flex h-3 w-full overflow-hidden rounded-full bg-[#f1efe8] ring-1 ring-[#e2dfd6]">
-              {controls.map((c) => (
-                <div
-                  key={c.code}
-                  style={{
-                    width: `${(Math.max(0, c.value) / barTotal) * 100}%`,
-                  }}
-                  className={cn("h-full transition-all duration-150", c.barColor)}
-                  title={`${c.label}: ${c.value}%`}
-                />
-              ))}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5 text-[11px] text-[#646964]">
-            {controls.map((c) => (
-              <span key={c.code} className="inline-flex items-center gap-1.5">
-                <span className={cn("h-2 w-2 rounded-full", c.barColor)} />
-                <span>{c.label}:</span>
-                <strong className="font-mono tabular-nums text-[#1a1c19]">
-                  {c.value}%
-                </strong>
-              </span>
-            ))}
-          </div>
+        {/* Shared Interactive PartitionBar with 60% Physical + Safety Threshold */}
+        <div className="mt-5">
+          <PartitionBar
+            segments={partitionSegments}
+            thresholdPct={60}
+            thresholdLabel="Min. K+B 60%"
+            size="md"
+            showLegend={true}
+            interactiveTooltip={true}
+          />
         </div>
 
         <form onSubmit={handleSave} className="mt-5 space-y-4">
-          {/* 4 Inline + Increment Slider Cards (@sidiora-labs + @coss.com p-slider-14) */}
+          {/* 4 Inline + Increment Slider Cards */}
           <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-            {controls.map((item) => (
-              <div
-                key={item.code}
-                className="flex flex-col justify-between rounded-xl border border-[#e7e4dc] bg-[#faf9f5] p-3.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#535853] ring-1 ring-[#e2dfd6]">
-                        {item.code}
-                      </span>
-                      <span className="text-xs font-semibold text-[#1a1c19]">
-                        {item.label}
-                      </span>
+            {controls.map((item) => {
+              const fillPct = Math.max(
+                0,
+                Math.min(
+                  100,
+                  ((item.value - item.min) / Math.max(1, item.max - item.min)) *
+                    100
+                )
+              );
+              return (
+                <div
+                  key={item.code}
+                  className="flex flex-col justify-between rounded-xl border border-[#e7e4dc] bg-[#faf9f5] p-3.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#535853] ring-1 ring-[#e2dfd6]">
+                          {item.code}
+                        </span>
+                        <span className="text-xs font-semibold text-[#1a1c19]">
+                          {item.label}
+                        </span>
+                      </div>
+                      <div className="mt-1 text-[11px] text-[#737873]">
+                        Batas kewajaran: {item.hint}
+                      </div>
                     </div>
-                    <div className="mt-1 text-[11px] text-[#737873]">
-                      Batas kewajaran: {item.hint}
-                    </div>
+                    <span
+                      className={cn(
+                        "font-mono text-base font-bold",
+                        item.textColor
+                      )}
+                    >
+                      <SpringNumber value={item.value} decimals={0} suffix="%" />
+                    </span>
                   </div>
-                  <span
-                    className={cn(
-                      "font-mono text-base font-bold tabular-nums",
-                      item.textColor
-                    )}
-                  >
-                    {item.value}%
-                  </span>
-                </div>
 
-                {/* Increment Slider Row (-5% / Slider / +5%) */}
-                <div className="mt-3.5 flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={item.value <= item.min}
-                    onClick={() =>
-                      item.setter(Math.max(item.min, item.value - 5))
-                    }
-                    aria-label={`Kurangi ${item.label} 5 persen`}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#cfc9bc] bg-white text-[#1a1c19] transition-colors hover:bg-[#f1efe8] disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <Minus className="h-3.5 w-3.5" />
-                  </button>
+                  {/* Increment Slider Row (-5% / Slider / +5%) */}
+                  <div className="mt-3.5 flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={item.value <= item.min}
+                      onClick={() =>
+                        item.setter(Math.max(item.min, item.value - 5))
+                      }
+                      aria-label={`Kurangi ${item.label} 5 persen`}
+                      className="scope-press flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#cfc9bc] bg-white text-[#1a1c19] hover:bg-[#f1efe8] disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <Minus className="h-3.5 w-3.5" />
+                    </button>
 
-                  <input
-                    type="range"
-                    aria-label={item.label}
-                    min={item.min}
-                    max={item.max}
-                    step={5}
-                    value={item.value}
-                    onChange={(e) => item.setter(Number(e.target.value))}
-                    className="scope-slider w-full"
-                  />
-
-                  <button
-                    type="button"
-                    disabled={item.value >= item.max}
-                    onClick={() =>
-                      item.setter(Math.min(item.max, item.value + 5))
-                    }
-                    aria-label={`Tambah ${item.label} 5 persen`}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#cfc9bc] bg-white text-[#1a1c19] transition-colors hover:bg-[#f1efe8] disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                <div className="mt-2.5 flex items-center justify-between border-t border-[#efede6] pt-2 text-[11px] text-[#646964]">
-                  <span>Input presisi</span>
-                  <div className="flex items-center gap-1">
                     <input
-                      type="number"
-                      aria-label={`Persentase ${item.label}`}
+                      type="range"
+                      aria-label={item.label}
                       min={item.min}
                       max={item.max}
+                      step={5}
                       value={item.value}
                       onChange={(e) => item.setter(Number(e.target.value))}
-                      className="w-14 rounded-md border border-[#cfc9bc] bg-white px-2 py-1 text-right font-mono text-xs font-semibold tabular-nums text-[#1a1c19]"
+                      style={
+                        {
+                          "--range-fill-pct": `${fillPct}%`,
+                        } as React.CSSProperties
+                      }
+                      className="scope-slider w-full"
                     />
-                    <span className="font-mono">%</span>
+
+                    <button
+                      type="button"
+                      disabled={item.value >= item.max}
+                      onClick={() =>
+                        item.setter(Math.min(item.max, item.value + 5))
+                      }
+                      aria-label={`Tambah ${item.label} 5 persen`}
+                      className="scope-press flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#cfc9bc] bg-white text-[#1a1c19] hover:bg-[#f1efe8] disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="mt-2.5 flex items-center justify-between border-t border-[#efede6] pt-2 text-[11px] text-[#646964]">
+                    <span>Input presisi</span>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        aria-label={`Persentase ${item.label}`}
+                        min={item.min}
+                        max={item.max}
+                        value={item.value}
+                        onChange={(e) => item.setter(Number(e.target.value))}
+                        className="w-14 rounded-md border border-[#cfc9bc] bg-white px-2 py-1 text-right font-mono text-xs font-semibold tabular-nums text-[#1a1c19]"
+                      />
+                      <span className="font-mono">%</span>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           {/* Live Guardrail Ledger Bar */}
@@ -289,11 +300,11 @@ export function WeightConfigPanel() {
                 <span className="text-[#646964]">Total Bobot (Σw):</span>
                 <span
                   className={cn(
-                    "font-mono font-bold tabular-nums",
+                    "font-mono font-bold",
                     totalPct === 100 ? "text-[#1b603b]" : "text-[#9f1d22]"
                   )}
                 >
-                  {totalPct}%
+                  <SpringNumber value={totalPct} decimals={0} suffix="%" />
                 </span>
                 <span className="text-[11px] text-[#737873]">(wajib 100%)</span>
               </div>
@@ -304,13 +315,17 @@ export function WeightConfigPanel() {
                 </span>
                 <span
                   className={cn(
-                    "font-mono font-bold tabular-nums",
+                    "font-mono font-bold",
                     physicalSafetyPct >= 60
                       ? "text-[#1b603b]"
                       : "text-[#9f1d22]"
                   )}
                 >
-                  {physicalSafetyPct}%
+                  <SpringNumber
+                    value={physicalSafetyPct}
+                    decimals={0}
+                    suffix="%"
+                  />
                 </span>
                 <span className="text-[11px] text-[#737873]">
                   (minimal 60%)
@@ -320,13 +335,15 @@ export function WeightConfigPanel() {
 
             <span
               className={cn(
-                "rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1",
+                "rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1 transition-colors",
                 validation.valid
                   ? "bg-[#edf7f1] text-[#1b603b] ring-[#b8dfc6]"
                   : "bg-[#fdf2f2] text-[#9f1d22] ring-[#efcaca]"
               )}
             >
-              {validation.valid ? "Sesuai Batas Kewajaran" : "Melanggar Guardrail"}
+              {validation.valid
+                ? "Sesuai Batas Kewajaran"
+                : "Melanggar Guardrail"}
             </span>
           </div>
 
@@ -357,7 +374,7 @@ export function WeightConfigPanel() {
               <button
                 type="button"
                 onClick={handleReset}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[#cfc9bc] bg-white px-3.5 py-2 text-xs font-semibold text-[#535853] transition-colors hover:bg-[#f1efe8] hover:text-[#1a1c19]"
+                className="scope-press inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[#cfc9bc] bg-white px-3.5 py-2 text-xs font-semibold text-[#535853] hover:bg-[#f1efe8] hover:text-[#1a1c19]"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 Standar (35/35/15/15)
@@ -365,7 +382,7 @@ export function WeightConfigPanel() {
               <button
                 type="submit"
                 disabled={!validation.valid}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#134e4a] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0e3b38] disabled:cursor-not-allowed disabled:bg-[#cfc9bc]"
+                className="scope-press inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#134e4a] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0e3b38] disabled:cursor-not-allowed disabled:bg-[#cfc9bc]"
               >
                 <Save className="h-3.5 w-3.5" />
                 Terapkan Bobot
@@ -375,8 +392,8 @@ export function WeightConfigPanel() {
         </form>
       </section>
 
-      {/* Changelog Audit Timeline (@shadcnui-blocks timeline-06) */}
-      {showHistory && (
+      {/* Smooth Collapsible Changelog Audit Timeline */}
+      <CollapsibleDisclosure open={showHistory} id={auditId}>
         <section className="rounded-xl border border-[#e2dfd6] bg-white p-5 sm:p-6">
           <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2 border-b border-[#efede6] pb-3">
             <div>
@@ -434,7 +451,7 @@ export function WeightConfigPanel() {
             ))}
           </ol>
         </section>
-      )}
+      </CollapsibleDisclosure>
     </div>
   );
 }

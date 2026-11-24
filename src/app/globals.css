@@ -39,6 +39,12 @@
   --scope-blue: #1d4d7c;
   --scope-blue-soft: #eef4fa;
   --scope-blue-border: #bfd5ea;
+
+  /* Stage 2 Interactive Motion Tokens */
+  --scope-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --scope-ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  --scope-duration-fast: 160ms;
+  --scope-duration-normal: 240ms;
 }
 
 @layer base {
@@ -92,14 +98,61 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Precision civic range slider */
+/* Hairline surface & tactile micro-interaction utilities */
+.scope-press {
+  transition:
+    transform var(--scope-duration-fast) var(--scope-ease-out),
+    background-color var(--scope-duration-fast) ease,
+    border-color var(--scope-duration-fast) ease,
+    box-shadow var(--scope-duration-fast) ease,
+    color var(--scope-duration-fast) ease;
+}
+
+.scope-press:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.scope-card-surface {
+  background-color: var(--scope-surface);
+  border: 1px solid var(--scope-border);
+  border-radius: 0.75rem;
+}
+
+.scope-hairline-divider {
+  border-color: var(--scope-border-subtle);
+}
+
+.scope-disclosure-grid {
+  display: grid;
+  transition:
+    grid-template-rows var(--scope-duration-normal) var(--scope-ease-out),
+    opacity 200ms var(--scope-ease-out);
+}
+
+.scope-sliding-pill {
+  transition:
+    transform 220ms var(--scope-ease-out),
+    width 220ms var(--scope-ease-out),
+    height 220ms var(--scope-ease-out),
+    opacity 160ms ease;
+  will-change: transform, width, height;
+}
+
+/* Precision civic range slider with optional --range-fill-pct track fill */
 input[type="range"].scope-slider {
   -webkit-appearance: none;
   appearance: none;
   height: 6px;
   border-radius: 999px;
-  background: var(--scope-border);
+  background: linear-gradient(
+    to right,
+    var(--scope-accent) 0%,
+    var(--scope-accent) var(--range-fill-pct, 0%),
+    var(--scope-border) var(--range-fill-pct, 0%),
+    var(--scope-border) 100%
+  );
   cursor: pointer;
+  transition: background var(--scope-duration-fast) ease;
 }
 
 input[type="range"].scope-slider::-webkit-slider-thumb {
@@ -111,12 +164,20 @@ input[type="range"].scope-slider::-webkit-slider-thumb {
   background: var(--scope-accent);
   border: 2px solid #ffffff;
   box-shadow: 0 1px 3px rgba(26, 28, 25, 0.28);
-  transition: transform 0.12s ease, background-color 0.12s ease;
+  transition:
+    transform var(--scope-duration-fast) var(--scope-ease-out),
+    background-color var(--scope-duration-fast) ease,
+    box-shadow var(--scope-duration-fast) ease;
 }
 
 input[type="range"].scope-slider::-webkit-slider-thumb:hover {
   background: var(--scope-accent-hover);
-  transform: scale(1.08);
+  transform: scale(1.1);
+}
+
+input[type="range"].scope-slider:active::-webkit-slider-thumb {
+  transform: scale(0.96);
+  box-shadow: 0 0 0 4px rgba(19, 78, 74, 0.16);
 }
 
 input[type="range"].scope-slider::-moz-range-thumb {
@@ -126,6 +187,14 @@ input[type="range"].scope-slider::-moz-range-thumb {
   background: var(--scope-accent);
   border: 2px solid #ffffff;
   box-shadow: 0 1px 3px rgba(26, 28, 25, 0.28);
+  transition:
+    transform var(--scope-duration-fast) var(--scope-ease-out),
+    background-color var(--scope-duration-fast) ease;
+}
+
+input[type="range"].scope-slider::-moz-range-thumb:hover {
+  background: var(--scope-accent-hover);
+  transform: scale(1.1);
 }
 
 @keyframes scopeDialogEnter {
@@ -150,12 +219,26 @@ input[type="range"].scope-slider::-moz-range-thumb {
   }
 }
 
+@keyframes scopeStagePulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(19, 78, 74, 0.26);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(19, 78, 74, 0);
+  }
+}
+
 .scope-dialog-panel {
-  animation: scopeDialogEnter 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: scopeDialogEnter 180ms var(--scope-ease-spring);
 }
 
 .scope-sheet-panel {
-  animation: scopeSheetEnter 170ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: scopeSheetEnter 220ms var(--scope-ease-spring);
+}
+
+.scope-stage-pulse {
+  animation: scopeStagePulse 2.4s var(--scope-ease-out) infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -164,7 +247,13 @@ input[type="range"].scope-slider::-moz-range-thumb {
   }
 
   .scope-dialog-panel,
-  .scope-sheet-panel {
-    animation: none;
+  .scope-sheet-panel,
+  .scope-disclosure-grid,
+  .scope-press,
+  .scope-sliding-pill,
+  .scope-stage-pulse {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
