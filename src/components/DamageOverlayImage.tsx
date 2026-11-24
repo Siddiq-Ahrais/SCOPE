@@ -1,7 +1,18 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Eye, EyeOff, Info, MapPin } from "lucide-react";
+import {
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  Info,
+  MapPin,
+  Maximize2,
+  ShieldCheck,
+} from "lucide-react";
+import { CivicDialog } from "@/components/ui/CivicPrimitives";
 import type {
   CompletionPhoto,
   DamageDetection,
@@ -15,6 +26,10 @@ interface DamageOverlayImageProps {
   completionPhotos?: CompletionPhoto[];
   defaultShowOverlay?: boolean;
 }
+
+type DeckSlide =
+  | { kind: "report"; photo: ReportPhoto; reportIdx: number }
+  | { kind: "completion"; photo: CompletionPhoto; compIdx: number };
 
 function getSeverityColor(severity: number) {
   if (severity >= 4) {
@@ -38,28 +53,47 @@ function getSeverityColor(severity: number) {
   };
 }
 
+/**
+ * Replicates 21st.dev Photo Deck (@sajad) + Dialog (@efferd) lightbox
+ * for multi-photo civic evidence inspection with toggleable 0..1000 AI bounding boxes.
+ */
 export function DamageOverlayImage({
   photos,
   detections = [],
   completionPhotos = [],
   defaultShowOverlay = true,
 }: DamageOverlayImageProps) {
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [viewingCompletion, setViewingCompletion] = useState(false);
-  const [completionIdx, setCompletionIdx] = useState(0);
+  const [deckIndex, setDeckIndex] = useState(0);
   const [showOverlay, setShowOverlay] = useState(defaultShowOverlay);
   const [selectedDetectionIdx, setSelectedDetectionIdx] = useState<
     number | null
   >(null);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
 
-  const activePhoto = photos[activeIndex] ?? photos[0];
-  const activeCompletion =
-    completionPhotos[completionIdx] ?? completionPhotos[0];
+  const slides = useMemo<DeckSlide[]>(() => {
+    const repSlides: DeckSlide[] = photos.map((photo, idx) => ({
+      kind: "report",
+      photo,
+      reportIdx: idx,
+    }));
+    const compSlides: DeckSlide[] = completionPhotos.map((photo, idx) => ({
+      kind: "completion",
+      photo,
+      compIdx: idx,
+    }));
+    return [...repSlides, ...compSlides];
+  }, [photos, completionPhotos]);
+
+  const safeIndex =
+    slides.length > 0 ? Math.min(deckIndex, slides.length - 1) : 0;
+  const activeSlide = slides[safeIndex];
 
   const activeDetections = useMemo(() => {
-    if (viewingCompletion || !activePhoto) return [];
-    return detections.filter((d) => d.photo_index === activePhoto.index);
-  }, [detections, activePhoto, viewingCompletion]);
+    if (!activeSlide || activeSlide.kind !== "report") return [];
+    return detections.filter(
+      (d) => d.photo_index === activeSlide.photo.index
+    );
+  }, [detections, activeSlide]);
 
   if (photos.length === 0) {
     return (
@@ -69,166 +103,268 @@ export function DamageOverlayImage({
     );
   }
 
+  const goToSlide = (idx: number) => {
+    if (slides.length === 0) return;
+    const wrapped = (idx + slides.length) % slides.length;
+    setDeckIndex(wrapped);
+    setSelectedDetectionIdx(null);
+  };
+
+  const renderDetectionLayer = (interactive = true) => {
+    if (
+      !activeSlide ||
+      activeSlide.kind !== "report" ||
+      !showOverlay ||
+      activeDetections.length === 0
+    ) {
+      return null;
+    }
+
+    return (
+      <div className="pointer-events-none absolute inset-0">
+        {activeDetections.map((det, idx) => {
+          const [ymin, xmin, ymax, xmax] = det.box_2d;
+          const [py, px] = det.point_2d;
+          const palette = getSeverityColor(det.severity_point);
+          const isHighlighted = selectedDetectionIdx === idx;
+          return (
+            <React.Fragment key={`${det.photo_index}-${idx}-${det.label}`}>
+              <div
+                style={{
+                  top: `${ymin / 10}%`,
+                  left: `${xmin / 10}%`,
+                  height: `${Math.max(4, (ymax - ymin) / 10)}%`,
+                  width: `${Math.max(4, (xmax - xmin) / 10)}%`,
+                }}
+                className={cn(
+                  "absolute rounded border-2 transition-all duration-150",
+                  palette.box,
+                  isHighlighted && "ring-2 ring-white"
+                )}
+              />
+              <button
+                type="button"
+                disabled={!interactive}
+                onClick={() =>
+                  setSelectedDetectionIdx((cur) => (cur === idx ? null : idx))
+                }
+                style={{
+                  top: `${py / 10}%`,
+                  left: `${px / 10}%`,
+                }}
+                title={`${det.label} (Tingkat ${det.severity_point}/5)`}
+                className={cn(
+                  "pointer-events-auto absolute flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full font-mono text-[11px] font-bold tabular-nums shadow-md ring-2 transition hover:scale-110",
+                  palette.pin
+                )}
+              >
+                #{idx + 1}
+              </button>
+            </React.Fragment>
+          );
+        })}
+      </div>
+    );
+  };
+
+  const slideLabel =
+    activeSlide?.kind === "completion"
+      ? `Bukti Pasca-Perbaikan #${activeSlide.compIdx + 1} · ${activeSlide.photo.size_kb} KB`
+      : activeSlide
+        ? `Foto #${activeSlide.photo.index + 1} · ${
+            activeSlide.photo.shot_type === "wide_shot"
+              ? "Tampak Depan Sekolah"
+              : "Detail Kerusakan"
+          } · ${activeSlide.photo.size_kb} KB`
+        : "";
+
   return (
     <div className="space-y-3">
-      {/* Photo Switcher & Overlay Toggle */}
+      {/* Top Deck Controls + Anti-Anchoring Overlay Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {photos.map((photo, idx) => {
-            const countOnPhoto = detections.filter(
-              (d) => d.photo_index === photo.index
-            ).length;
-            const isSelected = !viewingCompletion && activeIndex === idx;
-            return (
-              <button
-                key={photo.index}
-                type="button"
-                onClick={() => {
-                  setViewingCompletion(false);
-                  setActiveIndex(idx);
-                  setSelectedDetectionIdx(null);
-                }}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors",
-                  isSelected
-                    ? "border-[#134e4a] bg-[#eaf4f2] font-semibold text-[#134e4a]"
-                    : "border-[#e2dfd6] bg-white text-[#535853] hover:bg-[#f1efe8]"
-                )}
-              >
-                <span>
-                  #{photo.index + 1}{" "}
-                  {photo.shot_type === "wide_shot" ? "Tampak Depan" : "Detail"}
-                </span>
-                {countOnPhoto > 0 && (
-                  <span className="rounded bg-[#fdf2f2] px-1.5 py-0.2 font-mono text-[10px] font-bold text-[#9f1d22]">
-                    {countOnPhoto}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+        <div className="flex items-center gap-2">
+          <span className="rounded-md border border-[#e2dfd6] bg-[#faf9f5] px-2.5 py-1 font-mono text-xs font-semibold tabular-nums text-[#1a1c19]">
+            Foto {safeIndex + 1} / {slides.length}
+          </span>
 
-          {completionPhotos.map((cp, idx) => {
-            const isSelected = viewingCompletion && completionIdx === idx;
-            return (
+          {slides.length > 1 && (
+            <div className="inline-flex items-center rounded-lg border border-[#e2dfd6] bg-white p-0.5">
               <button
-                key={`comp-${cp.index}`}
                 type="button"
-                onClick={() => {
-                  setViewingCompletion(true);
-                  setCompletionIdx(idx);
-                }}
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors",
-                  isSelected
-                    ? "border-[#1b603b] bg-[#edf7f1] font-semibold text-[#1b603b]"
-                    : "border-[#b8dfc6] bg-white text-[#1b603b] hover:bg-[#edf7f1]"
-                )}
+                onClick={() => goToSlide(safeIndex - 1)}
+                aria-label="Foto sebelumnya"
+                className="rounded-md p-1 text-[#535853] transition-colors hover:bg-[#f1efe8] hover:text-[#1a1c19]"
               >
-                Bukti Selesai #{idx + 1}
+                <ChevronLeft className="h-4 w-4" />
               </button>
-            );
-          })}
+              <button
+                type="button"
+                onClick={() => goToSlide(safeIndex + 1)}
+                aria-label="Foto berikutnya"
+                className="rounded-md p-1 text-[#535853] transition-colors hover:bg-[#f1efe8] hover:text-[#1a1c19]"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          )}
         </div>
 
-        {!viewingCompletion && activeDetections.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {activeSlide?.kind === "report" && activeDetections.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowOverlay((v) => !v)}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors",
+                showOverlay
+                  ? "border-[#e2dfd6] bg-white text-[#535853] hover:bg-[#f1efe8] hover:text-[#1a1c19]"
+                  : "border-[#b6d8d2] bg-[#eaf4f2] text-[#134e4a]"
+              )}
+            >
+              {showOverlay ? (
+                <>
+                  <EyeOff className="h-3.5 w-3.5" />
+                  Sembunyikan Penanda ({activeDetections.length})
+                </>
+              ) : (
+                <>
+                  <Eye className="h-3.5 w-3.5" />
+                  Tampilkan Penanda ({activeDetections.length})
+                </>
+              )}
+            </button>
+          )}
+
           <button
             type="button"
-            onClick={() => setShowOverlay((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#e2dfd6] bg-white px-2.5 py-1.5 text-xs font-medium text-[#535853] transition-colors hover:bg-[#f1efe8]"
+            onClick={() => setLightboxOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#e2dfd6] bg-white px-2.5 py-1.5 text-xs font-medium text-[#535853] transition-colors hover:bg-[#f1efe8] hover:text-[#1a1c19]"
           >
-            {showOverlay ? (
-              <>
-                <EyeOff className="h-3.5 w-3.5" />
-                Sembunyikan Penanda ({activeDetections.length})
-              </>
-            ) : (
-              <>
-                <Eye className="h-3.5 w-3.5" />
-                Tampilkan Penanda ({activeDetections.length})
-              </>
-            )}
+            <Maximize2 className="h-3.5 w-3.5" />
+            Perbesar
           </button>
-        )}
+        </div>
       </div>
 
       {/* Photo Stage */}
-      <div className="relative aspect-[10/7] w-full overflow-hidden rounded-lg border border-[#e2dfd6] bg-[#181a18]">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={viewingCompletion ? activeCompletion?.url : activePhoto.url}
-          alt={
-            viewingCompletion
-              ? `Bukti selesai perbaikan #${completionIdx + 1}`
-              : `Foto laporan #${activePhoto.index + 1}`
-          }
-          className="h-full w-full object-contain"
-        />
+      {activeSlide && (
+        <div className="relative aspect-[10/7] w-full overflow-hidden rounded-xl border border-[#e2dfd6] bg-[#181a18]">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={activeSlide.photo.url}
+            alt={slideLabel}
+            className="h-full w-full object-contain transition-opacity duration-150"
+          />
 
-        {!viewingCompletion && showOverlay && activeDetections.length > 0 && (
-          <div className="pointer-events-none absolute inset-0">
-            {activeDetections.map((det, idx) => {
-              const [ymin, xmin, ymax, xmax] = det.box_2d;
-              const [py, px] = det.point_2d;
-              const palette = getSeverityColor(det.severity_point);
-              const isHighlighted = selectedDetectionIdx === idx;
-              return (
-                <React.Fragment key={`${det.photo_index}-${idx}-${det.label}`}>
-                  <div
-                    style={{
-                      top: `${ymin / 10}%`,
-                      left: `${xmin / 10}%`,
-                      height: `${Math.max(4, (ymax - ymin) / 10)}%`,
-                      width: `${Math.max(4, (xmax - xmin) / 10)}%`,
-                    }}
-                    className={cn(
-                      "absolute rounded border-2 transition",
-                      palette.box,
-                      isHighlighted && "ring-2 ring-white"
-                    )}
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSelectedDetectionIdx((cur) =>
-                        cur === idx ? null : idx
-                      )
-                    }
-                    style={{
-                      top: `${py / 10}%`,
-                      left: `${px / 10}%`,
-                    }}
-                    title={`${det.label} (Tingkat ${det.severity_point}/5)`}
-                    className={cn(
-                      "pointer-events-auto absolute flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full font-mono text-[11px] font-bold shadow-md ring-2 transition hover:scale-110",
-                      palette.pin
-                    )}
-                  >
-                    #{idx + 1}
-                  </button>
-                </React.Fragment>
-              );
-            })}
+          {renderDetectionLayer(true)}
+
+          <div className="absolute bottom-2.5 left-2.5 flex flex-wrap items-center gap-2 rounded-md bg-[#181a18]/85 px-2.5 py-1 text-[11px] text-[#f6f5f0] backdrop-blur-xs">
+            <span className="tabular-nums">{slideLabel}</span>
+            {activeSlide.kind === "report" &&
+              activeSlide.photo.has_blur_applied && (
+                <span className="inline-flex items-center gap-1 rounded bg-[#1b603b] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                  <ShieldCheck className="h-3 w-3" />
+                  Disensor
+                </span>
+              )}
+            {activeSlide.kind === "completion" && (
+              <span className="inline-flex items-center gap-1 rounded bg-[#1b603b] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                <CheckCircle2 className="h-3 w-3" />
+                Selesai Diperbaiki
+              </span>
+            )}
           </div>
-        )}
-
-        <div className="absolute bottom-2.5 left-2.5 rounded-md bg-[#181a18]/80 px-2.5 py-1 text-[11px] text-[#f6f5f0] backdrop-blur-xs">
-          {viewingCompletion
-            ? `Bukti Pasca-Perbaikan · ${activeCompletion?.size_kb ?? 0} KB`
-            : `Foto #${activePhoto.index + 1} · ${
-                activePhoto.shot_type === "wide_shot"
-                  ? "Tampak Depan Sekolah"
-                  : "Detail Kerusakan"
-              } · ${activePhoto.size_kb} KB`}
         </div>
-      </div>
+      )}
 
-      {/* Detection Findings List */}
-      {!viewingCompletion && activeDetections.length > 0 && (
+      {/* Horizontal Thumbnail Deck Rail (@sajad Photo Deck adaptation) */}
+      {slides.length > 1 && (
+        <div className="flex gap-2 overflow-x-auto pb-1">
+          {slides.map((slide, idx) => {
+            const isSelected = safeIndex === idx;
+            if (slide.kind === "completion") {
+              return (
+                <button
+                  key={`thumb-comp-${slide.compIdx}`}
+                  type="button"
+                  onClick={() => goToSlide(idx)}
+                  className={cn(
+                    "group flex shrink-0 items-center gap-2 rounded-lg border p-1.5 pr-2.5 text-left transition-all",
+                    isSelected
+                      ? "border-[#1b603b] bg-[#edf7f1] ring-1 ring-[#1b603b]/30"
+                      : "border-[#b8dfc6] bg-white hover:bg-[#edf7f1]/50"
+                  )}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={slide.photo.url}
+                    alt={`Miniatur bukti selesai #${slide.compIdx + 1}`}
+                    className="h-10 w-14 rounded object-cover"
+                  />
+                  <div>
+                    <div className="text-[11px] font-semibold text-[#1b603b]">
+                      Bukti Selesai #{slide.compIdx + 1}
+                    </div>
+                    <div className="font-mono text-[10px] tabular-nums text-[#535853]">
+                      {slide.photo.size_kb} KB
+                    </div>
+                  </div>
+                </button>
+              );
+            }
+
+            const countOnPhoto = detections.filter(
+              (d) => d.photo_index === slide.photo.index
+            ).length;
+
+            return (
+              <button
+                key={`thumb-rep-${slide.photo.index}`}
+                type="button"
+                onClick={() => goToSlide(idx)}
+                className={cn(
+                  "group flex shrink-0 items-center gap-2 rounded-lg border p-1.5 pr-2.5 text-left transition-all",
+                  isSelected
+                    ? "border-[#134e4a] bg-[#eaf4f2] ring-1 ring-[#134e4a]/30"
+                    : "border-[#e2dfd6] bg-white hover:border-[#cfc9bc] hover:bg-[#faf9f5]"
+                )}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={slide.photo.url}
+                  alt={`Miniatur foto #${slide.photo.index + 1}`}
+                  className="h-10 w-14 rounded bg-[#181a18] object-cover"
+                />
+                <div>
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#1a1c19]">
+                    <span>
+                      #{slide.photo.index + 1}{" "}
+                      {slide.photo.shot_type === "wide_shot"
+                        ? "Tampak Depan"
+                        : "Detail"}
+                    </span>
+                    {countOnPhoto > 0 && (
+                      <span className="rounded bg-[#fdf2f2] px-1.5 py-0.2 font-mono text-[10px] font-bold tabular-nums text-[#9f1d22] ring-1 ring-[#efcaca]">
+                        {countOnPhoto}
+                      </span>
+                    )}
+                  </div>
+                  <div className="font-mono text-[10px] tabular-nums text-[#646964]">
+                    {slide.photo.size_kb} KB
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Synchronized Spatial Findings Cards */}
+      {activeSlide?.kind === "report" && activeDetections.length > 0 && (
         <div className="space-y-2 rounded-lg border border-[#e7e4dc] bg-[#faf9f5] p-3">
           <p className="flex items-center gap-1.5 text-xs font-semibold text-[#1a1c19]">
             <MapPin className="h-3.5 w-3.5 text-[#9f1d22]" />
-            Titik Temuan pada Foto #{activePhoto.index + 1}
+            Titik Temuan pada Foto #{activeSlide.photo.index + 1}
           </p>
           <div className="grid gap-2 sm:grid-cols-2">
             {activeDetections.map((det, idx) => {
@@ -238,22 +374,27 @@ export function DamageOverlayImage({
                   key={`note-${idx}-${det.label}`}
                   type="button"
                   onClick={() =>
-                    setSelectedDetectionIdx((cur) => (cur === idx ? null : idx))
+                    setSelectedDetectionIdx((cur) =>
+                      cur === idx ? null : idx
+                    )
                   }
                   className={cn(
-                    "rounded-md border p-2.5 text-left text-xs transition-colors",
+                    "rounded-lg border p-2.5 text-left text-xs transition-all",
                     selectedDetectionIdx === idx
-                      ? "border-[#134e4a] bg-white ring-1 ring-[#134e4a]/20"
+                      ? "border-[#134e4a] bg-white ring-2 ring-[#134e4a]/20"
                       : "border-[#e2dfd6] bg-white hover:border-[#cfc9bc]"
                   )}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-[#1a1c19]">
-                      #{idx + 1} {det.label}
+                      <span className="mr-1 font-mono text-[#134e4a]">
+                        #{idx + 1}
+                      </span>
+                      {det.label}
                     </span>
                     <span
                       className={cn(
-                        "shrink-0 rounded border px-1.5 py-0.5 tabular-nums text-[10px] font-semibold",
+                        "shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums",
                         palette.badge
                       )}
                     >
@@ -270,12 +411,86 @@ export function DamageOverlayImage({
         </div>
       )}
 
-      {!viewingCompletion && activeDetections.length === 0 && (
+      {activeSlide?.kind === "report" && activeDetections.length === 0 && (
         <p className="flex items-center gap-1.5 text-xs text-[#646964]">
           <Info className="h-3.5 w-3.5 shrink-0" />
           Tidak ada penandaan titik kerusakan otomatis pada foto ini.
         </p>
       )}
+
+      {/* Full-Screen Inspection Lightbox (@efferd Dialog) */}
+      <CivicDialog
+        open={lightboxOpen}
+        onClose={() => setLightboxOpen(false)}
+        maxWidthClass="max-w-4xl"
+        title={slideLabel}
+        subtitle="Gunakan tombol penanda untuk membandingkan foto mentah dengan titik deteksi kerusakan."
+        footer={
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {slides.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => goToSlide(safeIndex - 1)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#cfc9bc] bg-white px-3 py-1.5 text-xs font-semibold text-[#1a1c19] hover:bg-[#f1efe8]"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    Sebelumnya
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => goToSlide(safeIndex + 1)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#cfc9bc] bg-white px-3 py-1.5 text-xs font-semibold text-[#1a1c19] hover:bg-[#f1efe8]"
+                  >
+                    Berikutnya
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </>
+              )}
+              {activeSlide?.kind === "report" && activeDetections.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowOverlay((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#cfc9bc] bg-white px-3 py-1.5 text-xs font-semibold text-[#1a1c19] hover:bg-[#f1efe8]"
+                >
+                  {showOverlay ? (
+                    <>
+                      <EyeOff className="h-3.5 w-3.5" />
+                      Sembunyikan Penanda
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="h-3.5 w-3.5" />
+                      Tampilkan Penanda
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setLightboxOpen(false)}
+              className="rounded-lg bg-[#134e4a] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#0e3b38]"
+            >
+              Tutup Pratinjau
+            </button>
+          </div>
+        }
+      >
+        {activeSlide && (
+          <div className="relative aspect-[10/7] w-full overflow-hidden rounded-lg border border-[#cfc9bc] bg-[#181a18]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={activeSlide.photo.url}
+              alt={slideLabel}
+              className="h-full w-full object-contain"
+            />
+            {renderDetectionLayer(true)}
+          </div>
+        )}
+      </CivicDialog>
     </div>
   );
 }

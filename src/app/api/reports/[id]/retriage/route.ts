@@ -10,7 +10,7 @@ import {
 import { computeAiOfficerAgreed, evaluateReportScoring } from "@/lib/scoring";
 import { authorizeRequest, sanitizeServerError } from "@/lib/security";
 import { fetchImageAsBase64, getSupabaseServerClient } from "@/lib/supabase";
-import type { School } from "@/lib/types";
+import type { ReportStatusHistoryEntry, School } from "@/lib/types";
 import { uuidSchema } from "@/lib/validators";
 
 export const maxDuration = 30;
@@ -158,10 +158,21 @@ export async function POST(request: NextRequest, context: RouteContext) {
       );
     }
 
+    const { data: historyRows } = await supabase
+      .from("report_status_history")
+      .select("*")
+      .eq("report_id", report.id)
+      .order("created_at", { ascending: true });
+
     const hydrated = hydrateReportWithSchool(
       normalizeReportRow(updated),
       school,
-      weights
+      weights,
+      {
+        status_history: Array.isArray(historyRows)
+          ? (historyRows as ReportStatusHistoryEntry[])
+          : undefined,
+      }
     );
 
     return jsonOk(

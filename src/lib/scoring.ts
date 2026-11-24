@@ -676,22 +676,37 @@ export function computeKpiSummary(
     (r) => schoolMap.get(r.school_id)?.is_remote_3t === true
   );
 
-  const verifiedWithAi = reports.filter(
-    (r) => r.status !== "submitted" && r.ai_officer_agreed !== null
-  );
-  const aiAgreedCount = verifiedWithAi.filter(
-    (r) => r.ai_officer_agreed === true
-  ).length;
+  const verifiedWithAi = reports.filter((r) => {
+    if (r.status === "submitted") return false;
+    const agreed =
+      r.ai_officer_agreed !== null
+        ? r.ai_officer_agreed
+        : computeAiOfficerAgreed(r.final_k, r.ai_recommended_k);
+    return agreed !== null;
+  });
+  const aiAgreedCount = verifiedWithAi.filter((r) => {
+    const agreed =
+      r.ai_officer_agreed !== null
+        ? r.ai_officer_agreed
+        : computeAiOfficerAgreed(r.final_k, r.ai_recommended_k);
+    return agreed === true;
+  }).length;
 
   const completeReports = reports.filter((r) => {
-    const hasWide = r.photos_json.some((p) => p.shot_type === "wide_shot");
+    const hasWide = r.photos_json.some(
+      (p) => p.index === 0 && p.shot_type === "wide_shot"
+    );
+    const hasDetail = r.photos_json.some(
+      (p) => p.shot_type === "damage_detail"
+    );
+    const hasValidMultiPhoto =
+      r.photos_json.length >= 2 && hasWide && hasDetail;
     const hasMinFields =
       r.description.trim().length >= 15 &&
       r.affected_students >= 1 &&
-      r.photos_json.length >= 1 &&
       Boolean(r.privacy_attested_at);
     const hasCoords = r.reported_lat !== null && r.reported_lng !== null;
-    return hasWide && hasMinFields && hasCoords;
+    return hasValidMultiPhoto && hasMinFields && hasCoords;
   });
 
   return {

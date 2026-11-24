@@ -7,7 +7,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "SCOPE — Observasi & Prioritas Sarpras SD Negeri",
   description:
-    "Platform pelaporan kerusakan sarana prasarana SD Negeri berbasis rubrik prioritas terbuka, verifikasi berjenjang, dan transparansi publik.",
+    "Lapisan pelengkap Dapodik untuk pelaporan kerusakan sarana prasarana SD Negeri berbasis verifikasi lapangan berjenjang dan transparansi publik.",
 };
 
 export default function RootLayout({
@@ -24,31 +24,48 @@ export default function RootLayout({
             {children}
           </main>
           <footer className="mt-14 border-t border-[#e2dfd6] bg-[#faf9f5] py-7 text-xs text-[#646964]">
-            <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-              <div className="space-y-1">
+            <div className="mx-auto flex max-w-6xl flex-col gap-5 px-4 sm:px-6 md:flex-row md:items-center md:justify-between">
+              <div className="max-w-2xl space-y-1">
                 <p className="font-semibold text-[#1a1c19]">
                   SCOPE — School Condition Observation and Prioritization Engine
                 </p>
-                <p className="text-[#646964]">
-                  Lapisan pelengkap Dapodik tingkat kabupaten/kota untuk
-                  pelaporan kerusakan mendadak dan transparansi prioritas SD
-                  Negeri.
+                <p className="leading-relaxed text-[#646964]">
+                  Lapisan pelengkap Dapodik tingkat kabupaten/kota (bukan
+                  pengganti Dapodik) untuk pelaporan kerusakan mendadak,
+                  verifikasi berjenjang wilayah 3T, dan transparansi urutan
+                  prioritas perbaikan SD Negeri. Data peta lokasi{" "}
+                  <span className="text-[#535853]">
+                    © OpenStreetMap contributors
+                  </span>
+                  .
                 </p>
               </div>
               <nav
                 aria-label="Navigasi Footer"
-                className="flex flex-wrap items-center gap-x-5 gap-y-1.5 font-medium text-[#535853]"
+                className="flex flex-wrap items-center gap-x-5 gap-y-2 font-semibold text-[#535853]"
               >
-                <Link href="/" className="hover:text-[#134e4a]">
+                <Link
+                  href="/"
+                  className="transition-colors hover:text-[#134e4a]"
+                >
                   Beranda
                 </Link>
-                <Link href="/lapor" className="hover:text-[#134e4a]">
+                <Link
+                  href="/lapor"
+                  className="transition-colors hover:text-[#134e4a]"
+                >
                   Lapor Sekolah
                 </Link>
-                <Link href="/dinas" className="hover:text-[#134e4a]">
+                <Link
+                  href="/dinas"
+                  className="transition-colors hover:text-[#134e4a]"
+                >
                   Dasbor Dinas
                 </Link>
-                <Link href="/publik" className="hover:text-[#134e4a]">
+                <Link
+                  href="/publik"
+                  className="transition-colors hover:text-[#134e4a]"
+                >
                   Papan Publik
                 </Link>
               </nav>

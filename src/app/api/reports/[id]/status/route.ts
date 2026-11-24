@@ -176,7 +176,13 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         report.report_code,
         photoValidation.photos
       );
-      completionPhotos = uploaded.photos;
+      const existingPhotos = parsed.data.completion_photos_json ?? [];
+      completionPhotos = [...existingPhotos, ...uploaded.photos]
+        .slice(0, 5)
+        .map((photo, idx) => ({
+          ...photo,
+          index: idx,
+        }));
       uploadedPaths = uploaded.storagePaths;
     }
 

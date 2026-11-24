@@ -3,21 +3,24 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
-  AlertTriangle,
   ArrowRight,
+  Check,
   CheckCircle2,
   Compass,
   Lock,
   MapPin,
   Navigation,
+  Paintbrush,
   Search,
   Send,
   ShieldCheck,
 } from "lucide-react";
+import { CivicAlert, CivicDialog } from "@/components/ui/CivicPrimitives";
 import { evaluateSchoolProximity, formatDistance } from "@/lib/geo";
 import {
   CATEGORY_LABELS,
   SCOPE_LABELS,
+  STATUS_LABELS,
   mapStudentsToScoreD,
 } from "@/lib/scoring";
 import { useScopeStore } from "@/lib/scope-store";
@@ -26,14 +29,32 @@ import type {
   DamageScope,
   Report,
   ReportPhoto,
+  ReportStatus,
 } from "@/lib/types";
 import { createReportSchema } from "@/lib/validators";
-import { cn } from "@/lib/utils";
+import { cn, formatScoreId } from "@/lib/utils";
 import { DamageOverlayImage } from "./DamageOverlayImage";
 import { PhotoPrivacyEditor } from "./PhotoPrivacyEditor";
 
-export function ReportForm() {
-  const { schools, submitReport } = useScopeStore();
+export interface ReportFormProgress {
+  step1SchoolReady: boolean;
+  step2DetailsReady: boolean;
+  step3PhotosReady: boolean;
+  step3HasPrivacyError: boolean;
+  step4GpsCaptured: boolean;
+  isSubmitted: boolean;
+}
+
+interface ReportFormProps {
+  onProgressChange?: (progress: ReportFormProgress) => void;
+}
+
+/**
+ * Replicates 21st.dev Sectioned Form Layout 02 (@clevision) + Alert (@coss.com)
+ * + Approval Card (@syeddhasnainn) + Dialog (@efferd).
+ */
+export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
+  const { schools, submitReport, setRole } = useScopeStore();
 
   const [schoolSearch, setSchoolSearch] = useState("");
   const [schoolId, setSchoolId] = useState(schools[0]?.id ?? "");
@@ -49,26 +70,30 @@ export function ReportForm() {
   const [lat, setLat] = useState<number | null>(null);
   const [lng, setLng] = useState<number | null>(null);
   const [gpsStatusMsg, setGpsStatusMsg] = useState<string>(
-    "Belum diambil — tekan tombol Ambil Lokasi Saat Ini"
+    "Belum diambil — tekan Ambil Lokasi Saat Ini (opsional bila sinyal sulit)."
   );
   const [gpsLoading, setGpsLoading] = useState(false);
 
+  // Lapis-3 Final Attestation Modal
   const [showAttestationModal, setShowAttestationModal] = useState(false);
   const [attestDataTruth, setAttestDataTruth] = useState(false);
   const [attestPrivacySafe, setAttestPrivacySafe] = useState(false);
 
+  // Error states (Validation, HTTP 409 duplicate, HTTP 422 face-detected)
   const [formErrors, setFormErrors] = useState<string[]>([]);
+  const [conflictInfo, setConflictInfo] = useState<{
+    code: string;
+    status: string;
+    message: string;
+  } | null>(null);
+  const [flaggedPhotoIndices, setFlaggedPhotoIndices] = useState<number[]>([]);
+  const [openBlurRequest, setOpenBlurRequest] = useState<{
+    index: number;
+    nonce: number;
+  } | null>(null);
+
   const [submittedResult, setSubmittedResult] = useState<Report | null>(null);
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    if (!showAttestationModal) return;
-    const handleKey = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape" && !submitting) setShowAttestationModal(false);
-    };
-    window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
-  }, [showAttestationModal, submitting]);
 
   const filteredSchools = useMemo(() => {
     const q = schoolSearch.trim().toLowerCase();
@@ -81,9 +106,24 @@ export function ReportForm() {
     );
   }, [schools, schoolSearch]);
 
+  useEffect(() => {
+    if (
+      filteredSchools.length > 0 &&
+      !filteredSchools.some((s) => s.id === schoolId)
+    ) {
+      const nextSchool = filteredSchools[0];
+      setSchoolId(nextSchool.id);
+      setAffectedStudents((prev) => Math.min(prev, nextSchool.student_count));
+    }
+  }, [filteredSchools, schoolId]);
+
   const selectedSchool = useMemo(
-    () => schools.find((s) => s.id === schoolId) ?? schools[0],
-    [schools, schoolId]
+    () =>
+      filteredSchools.find((s) => s.id === schoolId) ??
+      schools.find((s) => s.id === schoolId) ??
+      filteredSchools[0] ??
+      schools[0],
+    [filteredSchools, schools, schoolId]
   );
 
   const proximityPreview = useMemo(() => {
@@ -97,10 +137,40 @@ export function ReportForm() {
     );
   }, [lat, lng, selectedSchool]);
 
+  const descLen = description.trim().length;
+  const step1SchoolReady = Boolean(selectedSchool);
+  const step2DetailsReady =
+    descLen >= 15 &&
+    affectedStudents >= 1 &&
+    affectedStudents <= (selectedSchool?.student_count ?? 5000);
+  const step3PhotosReady =
+    (allowSinglePhotoEmergency ? photos.length >= 1 : photos.length >= 2) &&
+    flaggedPhotoIndices.length === 0;
+  const step4GpsCaptured = lat !== null && lng !== null;
+
+  useEffect(() => {
+    onProgressChange?.({
+      step1SchoolReady,
+      step2DetailsReady,
+      step3PhotosReady,
+      step3HasPrivacyError: flaggedPhotoIndices.length > 0,
+      step4GpsCaptured,
+      isSubmitted: submittedResult !== null,
+    });
+  }, [
+    onProgressChange,
+    step1SchoolReady,
+    step2DetailsReady,
+    step3PhotosReady,
+    flaggedPhotoIndices.length,
+    step4GpsCaptured,
+    submittedResult,
+  ]);
+
   const handleCaptureGps = () => {
     if (!navigator.geolocation) {
       setGpsStatusMsg(
-        "Peramban tidak mendukung GPS. Laporan tetap bisa dikirim dan akan ditandai untuk konfirmasi lapangan."
+        "Peramban tidak mendukung GPS. Laporan tetap dapat dikirim dan ditandai untuk konfirmasi Korwil/lapangan."
       );
       return;
     }
@@ -109,12 +179,12 @@ export function ReportForm() {
       (pos) => {
         setLat(Number(pos.coords.latitude.toFixed(6)));
         setLng(Number(pos.coords.longitude.toFixed(6)));
-        setGpsStatusMsg("Koordinat lokasi dari perangkat berhasil direkam.");
+        setGpsStatusMsg("Koordinat lokasi perangkat berhasil direkam.");
         setGpsLoading(false);
       },
       (err) => {
         setGpsStatusMsg(
-          `Lokasi belum dapat diakses (${err.message}). Laporan tetap bisa dikirim dengan catatan konfirmasi lapangan.`
+          `Lokasi belum dapat diakses (${err.message}). Laporan tetap bisa dikirim dengan penanda konfirmasi lapangan.`
         );
         setGpsLoading(false);
       },
@@ -127,12 +197,12 @@ export function ReportForm() {
     if (mode === "near") {
       setLat(Number((selectedSchool.latitude + 0.0004).toFixed(6)));
       setLng(Number((selectedSchool.longitude + 0.0003).toFixed(6)));
-      setGpsStatusMsg("Simulasi lokasi di area sekolah (≤ 500 m).");
+      setGpsStatusMsg("Simulasi titik lokasi di halaman sekolah (≤ 500 m).");
     } else {
       setLat(Number((selectedSchool.latitude + 0.012).toFixed(6)));
       setLng(Number((selectedSchool.longitude + 0.009).toFixed(6)));
       setGpsStatusMsg(
-        "Simulasi lokasi dari titik sinyal desa (> 500 m dari sekolah)."
+        "Simulasi pengiriman dari titik sinyal balai desa (> 500 m dari sekolah)."
       );
     }
   };
@@ -140,6 +210,7 @@ export function ReportForm() {
   const handleValidateBeforeAttest = (e: React.FormEvent) => {
     e.preventDefault();
     const errs: string[] = [];
+    setConflictInfo(null);
 
     if (!selectedSchool) {
       errs.push("Pilih SD Negeri dari daftar terlebih dahulu.");
@@ -155,6 +226,12 @@ export function ReportForm() {
     if (!allowSinglePhotoEmergency && photos.length < 2) {
       errs.push(
         "Unggah minimal 2 foto (Foto #1 Tampak Depan sekolah + Foto #2 Detail kerusakan), atau centang opsi koneksi terbatas."
+      );
+    }
+
+    if (flaggedPhotoIndices.length > 0) {
+      errs.push(
+        `Masih ada foto yang perlu disensor wajahnya (Foto #${flaggedPhotoIndices.map((i) => i + 1).join(", #")}).`
       );
     }
 
@@ -210,10 +287,32 @@ export function ReportForm() {
       setShowAttestationModal(false);
 
       if (!result.ok) {
-        setFormErrors([result.error]);
+        if (result.statusCode === 409) {
+          setConflictInfo({
+            code: result.existingReportCode ?? "Aktif",
+            status: result.existingStatus ?? "submitted",
+            message: result.error,
+          });
+          setFormErrors([]);
+        } else if (
+          result.statusCode === 422 ||
+          result.code === "PRIVACY_FACE_DETECTED"
+        ) {
+          const indices =
+            result.flaggedPhotoIndices && result.flaggedPhotoIndices.length > 0
+              ? result.flaggedPhotoIndices
+              : [0];
+          setFlaggedPhotoIndices(indices);
+          setFormErrors([result.error]);
+        } else {
+          setFormErrors([result.error]);
+        }
         return;
       }
 
+      setConflictInfo(null);
+      setFlaggedPhotoIndices([]);
+      setFormErrors([]);
       setSubmittedResult(result.report);
     } finally {
       setSubmitting(false);
@@ -226,23 +325,23 @@ export function ReportForm() {
     setPhotos([]);
     setExistingWaitMonths(0);
     setFormErrors([]);
+    setConflictInfo(null);
+    setFlaggedPhotoIndices([]);
   };
-
-  const descLen = description.trim().length;
 
   if (submittedResult) {
     const school = schools.find((s) => s.id === submittedResult.school_id);
     return (
       <div className="overflow-hidden rounded-xl border border-[#b8dfc6] bg-white">
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#efede6] bg-[#edf7f1]/60 p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#efede6] bg-[#edf7f1]/65 p-5 sm:p-6">
           <div className="flex items-start gap-3">
             <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-[#1b603b]" />
             <div>
-              <div className="font-mono text-xs font-semibold text-[#1b603b]">
+              <div className="font-mono text-xs font-bold tabular-nums text-[#1b603b]">
                 {submittedResult.report_code}
               </div>
               <h2 className="mt-0.5 text-lg font-bold text-[#1a1c19]">
-                Laporan Berhasil Dikirim
+                Laporan Berhasil Diterima Sistem
               </h2>
               <p className="mt-0.5 text-xs text-[#535853]">
                 {school?.name} · Status saat ini:{" "}
@@ -255,42 +354,43 @@ export function ReportForm() {
           <button
             type="button"
             onClick={resetForNewReport}
-            className="rounded-lg border border-[#cfc9bc] bg-white px-3.5 py-2 text-xs font-semibold text-[#1a1c19] transition-colors hover:bg-[#f1efe8]"
+            className="min-h-10 rounded-lg border border-[#cfc9bc] bg-white px-3.5 py-2 text-xs font-semibold text-[#1a1c19] transition-colors hover:bg-[#f1efe8]"
           >
             Buat Laporan Lain
           </button>
         </div>
 
-        <div className="space-y-5 p-5">
+        <div className="space-y-5 p-5 sm:p-6">
           <div className="grid divide-y divide-[#efede6] overflow-hidden rounded-lg border border-[#e7e4dc] bg-[#faf9f5] text-xs sm:grid-cols-3 sm:divide-x sm:divide-y-0">
             <div className="p-3.5">
               <div className="text-[#646964]">Status Lokasi GPS</div>
-              <div className="mt-1 font-semibold text-[#1a1c19]">
+              <div className="mt-1 font-semibold tabular-nums text-[#1a1c19]">
                 {submittedResult.location_verified
                   ? `Dalam radius sekolah (${formatDistance(submittedResult.distance_from_school_m)})`
-                  : `Di luar 500 m / tanpa GPS (${formatDistance(submittedResult.distance_from_school_m)}) · perlu cek lapangan`}
+                  : `Luar 500 m / tanpa GPS (${formatDistance(submittedResult.distance_from_school_m)}) · konfirmasi Korwil`}
               </div>
             </div>
             <div className="p-3.5">
-              <div className="text-[#646964]">Telaah Awal Sistem</div>
-              <div className="mt-1 tabular-nums font-semibold text-[#1a1c19]">
-                {submittedResult.ai_severity} (Est. K=
-                {submittedResult.ai_recommended_k}, B=
-                {submittedResult.ai_recommended_b})
+              <div className="text-[#646964]">Telaah Awal Foto</div>
+              <div className="mt-1 font-mono font-semibold tabular-nums text-[#1a1c19]">
+                {submittedResult.ai_severity ?? "Manual"} (Est. K=
+                {submittedResult.ai_recommended_k ?? "–"}, B=
+                {submittedResult.ai_recommended_b ?? "–"})
               </div>
             </div>
             <div className="p-3.5">
-              <div className="text-[#646964]">Pemetaan Dampak &amp; Tunggu</div>
-              <div className="mt-1 tabular-nums font-semibold text-[#1a1c19]">
+              <div className="text-[#646964]">Pemetaan Dampak &amp; Skor Awal</div>
+              <div className="mt-1 font-mono font-semibold tabular-nums text-[#1a1c19]">
                 D={submittedResult.score_d}/5 (
                 {submittedResult.affected_students} siswa) · T=
-                {submittedResult.score_t}/5
+                {submittedResult.score_t}/5 · Skor{" "}
+                {formatScoreId(submittedResult.priority_score)}/5,00
               </div>
             </div>
           </div>
 
           {submittedResult.ai_hazard_summary && (
-            <p className="border-l-2 border-[#134e4a] bg-[#f7f6f2] px-3.5 py-2.5 text-xs leading-relaxed text-[#343834]">
+            <p className="rounded-r-md border-l-2 border-[#134e4a] bg-[#f7f6f2] px-3.5 py-2.5 text-xs leading-relaxed text-[#343834]">
               <strong className="text-[#1a1c19]">Catatan Telaah Awal:</strong>{" "}
               {submittedResult.ai_hazard_summary}
             </p>
@@ -304,14 +404,16 @@ export function ReportForm() {
           <div className="flex flex-wrap items-center gap-2.5 border-t border-[#efede6] pt-4">
             <Link
               href="/dinas"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#134e4a] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0e3b38]"
+              onClick={() => setRole("admin_dinas")}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#134e4a] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0e3b38]"
             >
-              Lihat di Dasbor Verifikasi Dinas
+              Buka di Dasbor Verifikasi Dinas
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
             <Link
               href="/publik"
-              className="rounded-lg border border-[#cfc9bc] bg-white px-4 py-2 text-xs font-semibold text-[#1a1c19] transition-colors hover:bg-[#f1efe8]"
+              onClick={() => setRole("publik")}
+              className="inline-flex min-h-10 items-center rounded-lg border border-[#cfc9bc] bg-white px-4 py-2 text-xs font-semibold text-[#1a1c19] transition-colors hover:bg-[#f1efe8]"
             >
               Pantau di Papan Publik
             </Link>
@@ -326,55 +428,68 @@ export function ReportForm() {
       onSubmit={handleValidateBeforeAttest}
       className="divide-y divide-[#efede6] overflow-hidden rounded-xl border border-[#e2dfd6] bg-white"
     >
-      {/* Bagian 1: Identitas Sekolah */}
-      <fieldset className="space-y-3.5 p-5 sm:p-6">
+      {/* Section 01: School Identity */}
+      <fieldset id="step-sekolah" className="space-y-3.5 p-5 sm:p-6">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <legend className="text-sm font-bold text-[#1a1c19]">
-            <span className="mr-2 font-mono text-xs text-[#134e4a]">01</span>
+            <span className="mr-2 rounded bg-[#eaf4f2] px-1.5 py-0.5 font-mono text-xs text-[#134e4a]">
+              01
+            </span>
             Pilih SD Negeri
           </legend>
-          <span className="inline-flex items-center gap-1 text-[11px] text-[#646964]">
-            <Lock className="h-3 w-3" />
-            Data jumlah siswa dikelola Dinas Pendidikan
+          <span className="inline-flex items-center gap-1 rounded-md bg-[#f1efe8] px-2 py-0.5 text-[11px] font-medium text-[#535853]">
+            <Lock className="h-3 w-3 text-[#134e4a]" />
+            Jumlah siswa dikelola Dinas Pendidikan
           </span>
         </div>
 
-        <div className="relative">
-          <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-[#737873]" />
-          <input
-            type="text"
-            value={schoolSearch}
-            onChange={(e) => setSchoolSearch(e.target.value)}
-            placeholder="Cari nama sekolah, kecamatan, atau NPSN..."
-            className="w-full rounded-lg border border-[#cfc9bc] bg-white py-2 pr-3 pl-9 text-sm text-[#1a1c19] placeholder:text-[#8b8f8b] focus:border-[#134e4a]"
-          />
-        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-[#737873]" />
+            <input
+              type="text"
+              value={schoolSearch}
+              onChange={(e) => setSchoolSearch(e.target.value)}
+              placeholder="Cari nama SD, kecamatan, atau NPSN..."
+              className="min-h-11 w-full rounded-lg border border-[#cfc9bc] bg-white py-2 pr-3 pl-9 text-sm text-[#1a1c19] placeholder:text-[#8b8f8b] focus:border-[#134e4a]"
+            />
+          </div>
 
-        <select
-          value={selectedSchool?.id ?? ""}
-          onChange={(e) => {
-            const nextId = e.target.value;
-            setSchoolId(nextId);
-            const found = schools.find((s) => s.id === nextId);
-            if (found && affectedStudents > found.student_count) {
-              setAffectedStudents(found.student_count);
-            }
-          }}
-          className="w-full rounded-lg border border-[#cfc9bc] bg-white px-3 py-2.5 text-sm font-medium text-[#1a1c19] focus:border-[#134e4a]"
-        >
-          {filteredSchools.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name} — NPSN {s.npsn} ({s.district}) · {s.student_count} siswa
-              {s.is_remote_3t ? " [3T]" : ""}
-            </option>
-          ))}
-        </select>
+          <select
+            aria-label="Pilih Sekolah Dasar Negeri"
+            value={selectedSchool?.id ?? ""}
+            onChange={(e) => {
+              const nextId = e.target.value;
+              setSchoolId(nextId);
+              setConflictInfo(null);
+              const found = schools.find((s) => s.id === nextId);
+              if (found && affectedStudents > found.student_count) {
+                setAffectedStudents(found.student_count);
+              }
+            }}
+            className="min-h-11 w-full rounded-lg border border-[#cfc9bc] bg-white px-3 py-2.5 text-sm font-medium text-[#1a1c19] focus:border-[#134e4a]"
+          >
+            {filteredSchools.length === 0 ? (
+              <option value="" disabled>
+                Tidak ada sekolah yang cocok dengan pencarian
+              </option>
+            ) : (
+              filteredSchools.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} — NPSN {s.npsn} ({s.district}) · {s.student_count}{" "}
+                  siswa
+                  {s.is_remote_3t ? " [3T]" : ""}
+                </option>
+              ))
+            )}
+          </select>
+        </div>
 
         {selectedSchool && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-[#efede6] bg-[#faf9f5] px-3.5 py-2.5 text-xs text-[#535853]">
             <span>
               NPSN{" "}
-              <strong className="font-mono text-[#1a1c19]">
+              <strong className="font-mono tabular-nums text-[#1a1c19]">
                 {selectedSchool.npsn}
               </strong>
             </span>
@@ -383,7 +498,7 @@ export function ReportForm() {
             <span>·</span>
             <span>
               Total terdaftar:{" "}
-              <strong className="tabular-nums text-[#1a1c19]">
+              <strong className="font-mono tabular-nums text-[#1a1c19]">
                 {selectedSchool.student_count} siswa
               </strong>
             </span>
@@ -397,10 +512,12 @@ export function ReportForm() {
         )}
       </fieldset>
 
-      {/* Bagian 2: Detail Kerusakan & Dampak */}
-      <fieldset className="space-y-4 p-5 sm:p-6">
+      {/* Section 02: Damage Scope & Direct Student Impact */}
+      <fieldset id="step-detail" className="space-y-4 p-5 sm:p-6">
         <legend className="text-sm font-bold text-[#1a1c19]">
-          <span className="mr-2 font-mono text-xs text-[#134e4a]">02</span>
+          <span className="mr-2 rounded bg-[#eaf4f2] px-1.5 py-0.5 font-mono text-xs text-[#134e4a]">
+            02
+          </span>
           Detail Kerusakan &amp; Dampak Belajar
         </legend>
 
@@ -415,8 +532,11 @@ export function ReportForm() {
             <select
               id="scope-category"
               value={category}
-              onChange={(e) => setCategory(e.target.value as DamageCategory)}
-              className="w-full rounded-lg border border-[#cfc9bc] bg-white px-3 py-2.5 text-sm text-[#1a1c19] focus:border-[#134e4a]"
+              onChange={(e) => {
+                setCategory(e.target.value as DamageCategory);
+                setConflictInfo(null);
+              }}
+              className="min-h-11 w-full rounded-lg border border-[#cfc9bc] bg-white px-3 py-2.5 text-sm text-[#1a1c19] focus:border-[#134e4a]"
             >
               {(Object.keys(CATEGORY_LABELS) as DamageCategory[]).map((cat) => (
                 <option key={cat} value={cat}>
@@ -437,7 +557,7 @@ export function ReportForm() {
               id="scope-damage-scope"
               value={damageScope}
               onChange={(e) => setDamageScope(e.target.value as DamageScope)}
-              className="w-full rounded-lg border border-[#cfc9bc] bg-white px-3 py-2.5 text-sm text-[#1a1c19] focus:border-[#134e4a]"
+              className="min-h-11 w-full rounded-lg border border-[#cfc9bc] bg-white px-3 py-2.5 text-sm text-[#1a1c19] focus:border-[#134e4a]"
             >
               {(Object.keys(SCOPE_LABELS) as DamageScope[]).map((sc) => (
                 <option key={sc} value={sc}>
@@ -455,7 +575,7 @@ export function ReportForm() {
               >
                 Siswa Terdampak Langsung
               </label>
-              <span className="rounded bg-[#eaf4f2] px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-[#134e4a]">
+              <span className="rounded-md bg-[#eaf4f2] px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-[#134e4a] ring-1 ring-[#b6d8d2]">
                 Skor D = {mapStudentsToScoreD(affectedStudents || 1)}/5
               </span>
             </div>
@@ -465,13 +585,19 @@ export function ReportForm() {
               min={1}
               max={selectedSchool?.student_count ?? 3000}
               value={affectedStudents}
-              onChange={(e) => setAffectedStudents(Number(e.target.value))}
-              className="w-full rounded-lg border border-[#cfc9bc] bg-white px-3 py-2 tabular-nums text-sm text-[#1a1c19] focus:border-[#134e4a]"
+              onChange={(e) =>
+                setAffectedStudents(
+                  Math.max(0, Math.floor(Number(e.target.value) || 0))
+                )
+              }
+              className="min-h-11 w-full rounded-lg border border-[#cfc9bc] bg-white px-3 py-2 font-mono text-sm tabular-nums text-[#1a1c19] focus:border-[#134e4a]"
             />
             <p className="mt-1.5 text-[11px] leading-relaxed text-[#646964]">
-              Isi jumlah siswa yang menggunakan ruang atau fasilitas rusak saja
-              (maks. {selectedSchool?.student_count ?? "–"}), bukan otomatis
-              seluruh siswa sekolah.
+              Hitung siswa yang memakai ruang/fasilitas rusak saja (maks.{" "}
+              <strong className="tabular-nums text-[#1a1c19]">
+                {selectedSchool?.student_count ?? "–"}
+              </strong>
+              ), agar sekolah kecil di 3T tidak kalah oleh ukuran rombel.
             </p>
           </div>
 
@@ -488,12 +614,16 @@ export function ReportForm() {
               min={0}
               max={240}
               value={existingWaitMonths}
-              onChange={(e) => setExistingWaitMonths(Number(e.target.value))}
-              className="w-full rounded-lg border border-[#cfc9bc] bg-white px-3 py-2 tabular-nums text-sm text-[#1a1c19] focus:border-[#134e4a]"
+              onChange={(e) =>
+                setExistingWaitMonths(
+                  Math.max(0, Math.floor(Number(e.target.value) || 0))
+                )
+              }
+              className="min-h-11 w-full rounded-lg border border-[#cfc9bc] bg-white px-3 py-2 font-mono text-sm tabular-nums text-[#1a1c19] focus:border-[#134e4a]"
             />
             <p className="mt-1.5 text-[11px] leading-relaxed text-[#646964]">
-              Biarkan 0 jika baru terjadi. Angka ini akan dikonfirmasi kembali
-              saat verifikasi Dinas atau Korwil.
+              Isi 0 bila kerusakan baru terjadi. Klaim waktu tunggu akan
+              diverifikasi ulang oleh pengawas Korwil atau Dinas.
             </p>
           </div>
         </div>
@@ -508,7 +638,7 @@ export function ReportForm() {
             </label>
             <span
               className={cn(
-                "tabular-nums text-[11px] font-medium",
+                "font-mono text-[11px] font-semibold tabular-nums",
                 descLen >= 15 ? "text-[#1b603b]" : "text-[#737873]"
               )}
             >
@@ -520,16 +650,18 @@ export function ReportForm() {
             rows={3}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="Ceritakan bagian mana yang rusak dan dampaknya pada kegiatan belajar. Misalnya: Rangka atap ruang kelas 4 lapuk dan plafon berlubang ±3 meter di atas meja siswa, air masuk saat hujan deras."
+            placeholder="Ceritakan bagian mana yang rusak dan dampaknya bagi kegiatan belajar. Contoh: Kuda-kuda kayu ruang kelas 4 melendut dan plafon jebol ±3 meter di atas bangku siswa, air hujan masuk."
             className="w-full rounded-lg border border-[#cfc9bc] bg-white p-3 text-sm leading-relaxed text-[#1a1c19] placeholder:text-[#8b8f8b] focus:border-[#134e4a]"
           />
         </div>
       </fieldset>
 
-      {/* Bagian 3: Foto Bukti & Privasi */}
-      <fieldset className="space-y-3.5 p-5 sm:p-6">
+      {/* Section 03: Multi-Photo Evidence & Layer-1 Privacy */}
+      <fieldset id="step-foto" className="space-y-3.5 p-5 sm:p-6">
         <legend className="text-sm font-bold text-[#1a1c19]">
-          <span className="mr-2 font-mono text-xs text-[#134e4a]">03</span>
+          <span className="mr-2 rounded bg-[#eaf4f2] px-1.5 py-0.5 font-mono text-xs text-[#134e4a]">
+            03
+          </span>
           Foto Bukti &amp; Sensor Wajah (1–5 Foto)
         </legend>
 
@@ -537,9 +669,14 @@ export function ReportForm() {
           photos={photos}
           onChange={setPhotos}
           schoolName={selectedSchool?.name}
+          flaggedIndices={flaggedPhotoIndices}
+          onClearFlaggedIndex={(idx) =>
+            setFlaggedPhotoIndices((prev) => prev.filter((i) => i !== idx))
+          }
+          openBlurRequest={openBlurRequest}
         />
 
-        <label className="flex items-start gap-2.5 pt-1 text-xs text-[#535853]">
+        <label className="flex min-h-10 cursor-pointer items-start gap-2.5 rounded-lg border border-[#efede6] bg-[#faf9f5] px-3 py-2.5 text-xs text-[#535853]">
           <input
             type="checkbox"
             checked={allowSinglePhotoEmergency}
@@ -547,23 +684,25 @@ export function ReportForm() {
             className="mt-0.5 rounded border-[#cfc9bc] accent-[#134e4a]"
           />
           <span>
-            Koneksi internet terbatas: izinkan kirim 1 foto tampak depan saja
-            bila foto detail gagal diunggah.
+            <strong className="text-[#1a1c19]">Mode sinyal darurat:</strong>{" "}
+            izinkan kirim 1 foto tampak depan saja apabila foto detail gagal
+            terunggah di jaringan lemah.
           </span>
         </label>
       </fieldset>
 
-      {/* Bagian 4: Lokasi GPS */}
-      <fieldset className="space-y-3.5 p-5 sm:p-6">
+      {/* Section 04: Non-Blocking 500m GPS Soft Guardrail */}
+      <fieldset id="step-lokasi" className="space-y-3.5 p-5 sm:p-6">
         <div>
           <legend className="text-sm font-bold text-[#1a1c19]">
-            <span className="mr-2 font-mono text-xs text-[#134e4a]">04</span>
+            <span className="mr-2 rounded bg-[#eaf4f2] px-1.5 py-0.5 font-mono text-xs text-[#134e4a]">
+              04
+            </span>
             Titik Lokasi Pengambilan Laporan
           </legend>
           <p className="mt-1 text-xs leading-relaxed text-[#646964]">
-            Jika laporan dikirim dari tempat mencari sinyal di luar radius 500 m
-            dari sekolah, laporan tetap diterima dan akan diberi penanda
-            konfirmasi Korwil/lapangan.
+            Kepala sekolah di wilayah 3T tetap dapat mengirim laporan dari balai
+            desa atau jalan raya saat mencari sinyal seluler.
           </p>
         </div>
 
@@ -572,78 +711,145 @@ export function ReportForm() {
             type="button"
             disabled={gpsLoading}
             onClick={handleCaptureGps}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#1a1c19] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#2d312d] disabled:opacity-60"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#1a1c19] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#2d312d] disabled:opacity-60"
           >
             <Navigation className="h-3.5 w-3.5" />
             {gpsLoading ? "Mengambil lokasi..." : "Ambil Lokasi Saat Ini"}
           </button>
 
-          <div className="flex flex-wrap items-center gap-1.5 border-l border-[#e2dfd6] pl-2">
-            <span className="text-[11px] text-[#737873]">Uji lokasi:</span>
+          <div className="flex flex-wrap items-center gap-1.5 sm:border-l sm:border-[#e2dfd6] sm:pl-2.5">
+            <span className="text-[11px] font-medium text-[#737873]">
+              Simulasi uji:
+            </span>
             <button
               type="button"
               onClick={() => handleSimulateGps("near")}
-              className="rounded-md border border-[#b8dfc6] bg-[#edf7f1] px-2.5 py-1.5 text-xs font-medium text-[#1b603b] transition-colors hover:bg-[#dff1e5]"
+              className="min-h-9 rounded-lg border border-[#b8dfc6] bg-[#edf7f1] px-2.5 py-1.5 text-xs font-semibold text-[#1b603b] transition-colors hover:bg-[#dff1e5]"
             >
               Area Sekolah (≤ 500 m)
             </button>
             <button
               type="button"
               onClick={() => handleSimulateGps("far")}
-              className="rounded-md border border-[#eed39d] bg-[#fef8ec] px-2.5 py-1.5 text-xs font-medium text-[#8f510d] transition-colors hover:bg-[#fcefda]"
+              className="min-h-9 rounded-lg border border-[#eed39d] bg-[#fef8ec] px-2.5 py-1.5 text-xs font-semibold text-[#8f510d] transition-colors hover:bg-[#fcefda]"
             >
               Titik Sinyal Desa (&gt; 500 m)
             </button>
           </div>
         </div>
 
-        <div className="rounded-lg border border-[#e7e4dc] bg-[#faf9f5] px-3.5 py-3 text-xs">
-          <div className="font-medium text-[#1a1c19]">{gpsStatusMsg}</div>
-          {lat !== null && lng !== null && (
-            <div className="mt-1 font-mono text-[11px] tabular-nums text-[#646964]">
-              Koordinat: {lat}, {lng}
-            </div>
-          )}
-          {proximityPreview && (
-            <div
-              className={cn(
-                "mt-2 inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold",
-                proximityPreview.location_verified
-                  ? "bg-[#edf7f1] text-[#1b603b]"
-                  : "bg-[#fef8ec] text-[#8f510d]"
-              )}
-            >
-              <MapPin className="h-3.5 w-3.5" />
-              {proximityPreview.status_label}
-            </div>
-          )}
-        </div>
+        {/* Semantic GPS Alert (@coss.com Alert) */}
+        {proximityPreview === null ? (
+          <CivicAlert
+            variant="info"
+            icon={<MapPin className="h-4 w-4" />}
+            title="Titik koordinat belum direkam"
+          >
+            {gpsStatusMsg}
+          </CivicAlert>
+        ) : proximityPreview.location_verified ? (
+          <CivicAlert
+            variant="success"
+            icon={<MapPin className="h-4 w-4" />}
+            title={proximityPreview.status_label}
+          >
+            <span>{gpsStatusMsg} </span>
+            <span className="font-mono text-[11px] tabular-nums">
+              ({lat}, {lng})
+            </span>
+          </CivicAlert>
+        ) : (
+          <CivicAlert
+            variant="warning"
+            icon={<MapPin className="h-4 w-4" />}
+            title={proximityPreview.status_label}
+          >
+            <p>
+              {gpsStatusMsg}{" "}
+              <span className="font-mono text-[11px] tabular-nums">
+                ({lat}, {lng})
+              </span>
+            </p>
+            <p className="mt-0.5 font-medium">
+              Laporan tetap dapat dikirim dan tidak ditolak sistem; hanya diberi
+              penanda konfirmasi lapangan/Korwil.
+            </p>
+          </CivicAlert>
+        )}
       </fieldset>
 
-      {/* Validasi & Tombol Kirim */}
+      {/* Validation & Submit Footer */}
       <div className="space-y-4 bg-[#faf9f5] p-5 sm:p-6">
+        {conflictInfo && (
+          <CivicAlert
+            variant="error"
+            title={`Laporan aktif kategori ini sudah tercatat (${conflictInfo.code})`}
+          >
+            <p>{conflictInfo.message}</p>
+            <p className="mt-1">
+              Status laporan saat ini:{" "}
+              <strong>
+                {STATUS_LABELS[conflictInfo.status as ReportStatus] ??
+                  conflictInfo.status}
+              </strong>
+              . Untuk mencegah duplikasi antrean, satu sekolah hanya memiliki
+              satu laporan aktif per kategori sebelum masuk tahap anggaran.
+            </p>
+          </CivicAlert>
+        )}
+
+        {flaggedPhotoIndices.length > 0 && (
+          <CivicAlert
+            variant="error"
+            title="Perlindungan Privasi Siswa (Lapis 2): Wajah terdeteksi pada foto"
+            action={
+              <div className="flex flex-wrap gap-1.5">
+                {flaggedPhotoIndices.map((idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() =>
+                      setOpenBlurRequest({ index: idx, nonce: Date.now() })
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#9f1d22] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#7d171b]"
+                  >
+                    <Paintbrush className="h-3.5 w-3.5" />
+                    Buka Sensor Foto #{idx + 1}
+                  </button>
+                ))}
+              </div>
+            }
+          >
+            Sistem menolak penyimpanan foto yang masih memuat wajah siswa/guru
+            yang dapat dikenali. Gunakan kuas sensor pada{" "}
+            <strong>
+              Foto #{flaggedPhotoIndices.map((i) => i + 1).join(", #")}
+            </strong>{" "}
+            lalu kirim kembali.
+          </CivicAlert>
+        )}
+
         {formErrors.length > 0 && (
-          <div className="rounded-lg border border-[#efcaca] bg-[#fdf2f2] p-3.5 text-xs text-[#9f1d22]">
-            <div className="flex items-center gap-1.5 font-semibold">
-              <AlertTriangle className="h-4 w-4 shrink-0" />
-              Mohon lengkapi bagian berikut terlebih dahulu:
-            </div>
-            <ul className="mt-1.5 list-disc space-y-0.5 pl-5">
+          <CivicAlert
+            variant="error"
+            title="Mohon periksa kelengkapan berikut sebelum melanjutkan:"
+          >
+            <ul className="mt-1 list-disc space-y-0.5 pl-4">
               {formErrors.map((err) => (
                 <li key={err}>{err}</li>
               ))}
             </ul>
-          </div>
+          </CivicAlert>
         )}
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-xs text-[#646964]">
-            Langkah terakhir akan meminta pernyataan singkat mengenai kebenaran
-            laporan dan privasi foto siswa.
+          <p className="text-xs leading-relaxed text-[#646964]">
+            Tahap berikutnya menampilkan lembar konfirmasi kebenaran data dan
+            privasi foto siswa (Lapis 3).
           </p>
           <button
             type="submit"
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-[#134e4a] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0e3b38]"
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#134e4a] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0e3b38]"
           >
             <Send className="h-4 w-4" />
             Lanjut ke Konfirmasi
@@ -651,79 +857,100 @@ export function ReportForm() {
         </div>
       </div>
 
-      {/* Modal Pernyataan Keabsahan & Privasi */}
-      {showAttestationModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#181a18]/75 p-4 backdrop-blur-[1px]"
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !submitting) {
-              setShowAttestationModal(false);
-            }
-          }}
-        >
-          <div className="w-full max-w-md rounded-xl border border-[#e2dfd6] bg-white p-5 shadow-xl sm:p-6">
-            <div className="flex items-center gap-2 text-[#134e4a]">
-              <ShieldCheck className="h-5 w-5" />
-              <h4 className="text-base font-bold text-[#1a1c19]">
-                Konfirmasi Kebenaran &amp; Privasi Foto
-              </h4>
+      {/* Layer-3 Final Attestation Modal (@syeddhasnainn Approval Card + @efferd Dialog) */}
+      <CivicDialog
+        open={showAttestationModal}
+        onClose={() => setShowAttestationModal(false)}
+        preventClose={submitting}
+        maxWidthClass="max-w-lg"
+        icon={<ShieldCheck className="h-5 w-5" />}
+        title="Pernyataan Keabsahan & Privasi Foto (Lapis 3)"
+        subtitle="Seluruh foto bukti akan dibuka di Papan Transparansi Publik agar masyarakat dapat mengawal perbaikan sekolah."
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => setShowAttestationModal(false)}
+              className="min-h-10 rounded-lg border border-[#cfc9bc] bg-white px-3.5 py-2 text-xs font-semibold text-[#535853] hover:bg-[#f1efe8]"
+            >
+              Periksa Kembali
+            </button>
+            <button
+              type="button"
+              disabled={!attestDataTruth || !attestPrivacySafe || submitting}
+              onClick={handleConfirmFinalSubmit}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#134e4a] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0e3b38] disabled:cursor-not-allowed disabled:bg-[#cfc9bc]"
+            >
+              <Check className="h-4 w-4" />
+              {submitting ? "Memproses & Mengirim..." : "Kirim Laporan Sekarang"}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-xs text-[#1a1c19]">
+          <label
+            className={cn(
+              "flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition-colors",
+              attestDataTruth
+                ? "border-[#134e4a] bg-[#eaf4f2]/60"
+                : "border-[#e2dfd6] bg-[#faf9f5] hover:border-[#cfc9bc]"
+            )}
+          >
+            <input
+              type="checkbox"
+              checked={attestDataTruth}
+              onChange={(e) => setAttestDataTruth(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded accent-[#134e4a]"
+            />
+            <div className="space-y-0.5 leading-relaxed">
+              <div className="font-semibold text-[#1a1c19]">
+                1. Kebenaran Kondisi &amp; Dampak Siswa
+              </div>
+              <p className="text-[#535853]">
+                Saya menyatakan bahwa foto bangunan, uraian kerusakan, dan
+                jumlah{" "}
+                <strong className="tabular-nums text-[#1a1c19]">
+                  {affectedStudents} siswa
+                </strong>{" "}
+                terdampak sesuai keadaan nyata di{" "}
+                <strong className="text-[#1a1c19]">
+                  {selectedSchool?.name}
+                </strong>
+                .
+              </p>
             </div>
-            <p className="mt-2 text-xs leading-relaxed text-[#535853]">
-              Foto kerusakan akan ditampilkan secara terbuka di Papan
-              Transparansi Publik agar warga dapat ikut mengawal proses
-              perbaikan. Pastikan dua hal berikut sebelum mengirim:
-            </p>
+          </label>
 
-            <div className="mt-4 space-y-2.5 text-xs text-[#1a1c19]">
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-[#e2dfd6] bg-[#faf9f5] p-3">
-                <input
-                  type="checkbox"
-                  checked={attestDataTruth}
-                  onChange={(e) => setAttestDataTruth(e.target.checked)}
-                  className="mt-0.5 rounded accent-[#134e4a]"
-                />
-                <span className="leading-relaxed">
-                  Seluruh foto, uraian kerusakan, dan jumlah siswa terdampak
-                  sesuai kondisi sebenarnya di{" "}
-                  <strong>{selectedSchool?.name}</strong>.
-                </span>
-              </label>
-
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-[#e2dfd6] bg-[#faf9f5] p-3">
-                <input
-                  type="checkbox"
-                  checked={attestPrivacySafe}
-                  onChange={(e) => setAttestPrivacySafe(e.target.checked)}
-                  className="mt-0.5 rounded accent-[#134e4a]"
-                />
-                <span className="leading-relaxed">
-                  Tidak ada wajah siswa atau guru yang terlihat jelas pada foto,
-                  atau seluruhnya telah disensor menggunakan kuas blur.
-                </span>
-              </label>
+          <label
+            className={cn(
+              "flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition-colors",
+              attestPrivacySafe
+                ? "border-[#134e4a] bg-[#eaf4f2]/60"
+                : "border-[#e2dfd6] bg-[#faf9f5] hover:border-[#cfc9bc]"
+            )}
+          >
+            <input
+              type="checkbox"
+              checked={attestPrivacySafe}
+              onChange={(e) => setAttestPrivacySafe(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded accent-[#134e4a]"
+            />
+            <div className="space-y-0.5 leading-relaxed">
+              <div className="font-semibold text-[#1a1c19]">
+                2. Perlindungan Privasi Wajah Anak &amp; Guru
+              </div>
+              <p className="text-[#535853]">
+                Tidak ada wajah siswa atau guru yang terlihat jelas pada{" "}
+                <strong className="tabular-nums text-[#1a1c19]">
+                  {photos.length} foto
+                </strong>{" "}
+                unggulan, atau seluruhnya telah disamarkan memakai kuas sensor.
+              </p>
             </div>
-
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => setShowAttestationModal(false)}
-                className="rounded-lg border border-[#cfc9bc] bg-white px-3.5 py-2 text-xs font-semibold text-[#535853] hover:bg-[#f1efe8]"
-              >
-                Kembali
-              </button>
-              <button
-                type="button"
-                disabled={!attestDataTruth || !attestPrivacySafe || submitting}
-                onClick={handleConfirmFinalSubmit}
-                className="rounded-lg bg-[#134e4a] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0e3b38] disabled:cursor-not-allowed disabled:bg-[#cfc9bc]"
-              >
-                {submitting ? "Mengirim laporan..." : "Kirim Laporan Sekarang"}
-              </button>
-            </div>
-          </div>
+          </label>
         </div>
-      )}
+      </CivicDialog>
     </form>
   );
 }

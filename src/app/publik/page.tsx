@@ -5,14 +5,20 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Compass,
   ExternalLink,
-  Info,
+  Search,
+  ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
 import { DamageOverlayImage } from "@/components/DamageOverlayImage";
 import { PriorityExplainCard } from "@/components/PriorityExplainCard";
 import { StatusTimeline } from "@/components/StatusTimeline";
-import { CATEGORY_LABELS, sortVerifiedReports } from "@/lib/scoring";
+import {
+  CivicAlert,
+  SegmentedTabs,
+} from "@/components/ui/CivicPrimitives";
+import { CATEGORY_LABELS, partitionPublicReports } from "@/lib/scoring";
 import { useScopeStore } from "@/lib/scope-store";
 import type { DamageCategory } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -25,6 +31,8 @@ export default function PublikPage() {
   const [categoryFilter, setCategoryFilter] = useState<DamageCategory | "all">(
     "all"
   );
+  const [onlyRemote3t, setOnlyRemote3t] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
   const schoolMap = useMemo(
@@ -32,176 +40,215 @@ export default function PublikPage() {
     [schools]
   );
 
-  const verifiedRanked = useMemo(() => {
-    const ordered = sortVerifiedReports(reports);
-    return ordered.filter(
-      (r) => categoryFilter === "all" || r.category === categoryFilter
-    );
-  }, [reports, categoryFilter]);
+  const partitioned = useMemo(
+    () => partitionPublicReports(reports),
+    [reports]
+  );
 
-  const pendingReports = useMemo(
+  // Preserve true official district rank (#1..N) even when filtering by category/search
+  const officialRankById = useMemo(
     () =>
-      reports.filter(
-        (r) =>
-          r.status === "submitted" &&
-          (categoryFilter === "all" || r.category === categoryFilter)
+      new Map(
+        partitioned.verified_ranked.map((report, index) => [
+          report.id,
+          index + 1,
+        ])
       ),
-    [reports, categoryFilter]
+    [partitioned.verified_ranked]
+  );
+
+  const filterList = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return (list: typeof reports) =>
+      list.filter((r) => {
+        const sch = schoolMap.get(r.school_id);
+        if (categoryFilter !== "all" && r.category !== categoryFilter) {
+          return false;
+        }
+        if (onlyRemote3t && !sch?.is_remote_3t) {
+          return false;
+        }
+        if (q) {
+          const matched =
+            r.report_code.toLowerCase().includes(q) ||
+            (sch?.name.toLowerCase().includes(q) ?? false) ||
+            (sch?.district.toLowerCase().includes(q) ?? false) ||
+            (sch?.npsn.includes(q) ?? false);
+          if (!matched) return false;
+        }
+        return true;
+      });
+  }, [categoryFilter, onlyRemote3t, searchQuery, schoolMap]);
+
+  const verifiedFiltered = useMemo(
+    () => filterList(partitioned.verified_ranked),
+    [filterList, partitioned.verified_ranked]
+  );
+  const pendingFiltered = useMemo(
+    () => filterList(partitioned.pending_verification),
+    [filterList, partitioned.pending_verification]
+  );
+
+  const fastTrackCount = useMemo(
+    () =>
+      partitioned.verified_ranked.filter((r) => r.is_safety_fast_track).length,
+    [partitioned.verified_ranked]
   );
 
   const toggleExpand = (id: string) => {
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const activeList = activeTab === "verified" ? verifiedRanked : pendingReports;
+  const activeList =
+    activeTab === "verified" ? verifiedFiltered : pendingFiltered;
 
   return (
     <div className="space-y-6">
       {/* Editorial Public Header */}
-      <header className="border-b border-[#e2dfd6] pb-5">
-        <div className="text-xs font-semibold uppercase tracking-[0.08em] text-[#134e4a]">
-          Papan Transparansi Publik
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[#e2dfd6] pb-5">
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-[0.08em] text-[#134e4a]">
+            Papan Transparansi &amp; Audit Sosial
+          </div>
+          <h1 className="mt-1.5 text-2xl font-bold tracking-[-0.02em] text-[#1a1c19] sm:text-3xl">
+            Urutan Prioritas &amp; Progres Perbaikan Sekolah
+          </h1>
+          <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[#535853]">
+            Peringkat resmi hanya memuat laporan yang telah diverifikasi petugas
+            Dinas Pendidikan atau Korwil 3T. Seluruh foto kerusakan dan bukti
+            selesai ditampilkan terbuka tanpa wajah siswa.
+          </p>
         </div>
-        <h1 className="mt-1.5 text-2xl font-bold tracking-[-0.02em] text-[#1a1c19] sm:text-3xl">
-          Urutan Prioritas &amp; Progres Perbaikan Sekolah
-        </h1>
-        <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[#535853]">
-          Peringkat resmi hanya memuat laporan yang sudah diverifikasi petugas
-          Dinas Pendidikan atau Korwil. Seluruh foto bukti ditampilkan terbuka
-          tanpa data pribadi siswa.
-        </p>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {fastTrackCount > 0 && (
+            <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#fdf2f2] px-3 py-1.5 font-mono font-semibold tabular-nums text-[#9f1d22] ring-1 ring-[#efcaca]">
+              <ShieldAlert className="h-3.5 w-3.5" />
+              {fastTrackCount} Darurat B=5
+            </span>
+          )}
+          <span className="rounded-lg border border-[#e2dfd6] bg-white px-3 py-1.5 font-mono font-medium tabular-nums text-[#535853]">
+            {partitioned.verified_ranked.length} Terverifikasi ·{" "}
+            {partitioned.pending_verification.length} Menunggu
+          </span>
+        </div>
       </header>
 
-      {/* Strict Tab Separation (Verified vs Pending) + Category Pills */}
+      {/* Strict Two-Segment Public Partition (@micka_design Segmented Tabs) */}
       <div className="space-y-3.5">
-        <div className="grid gap-2.5 sm:grid-cols-2">
-          <button
-            type="button"
-            onClick={() => setActiveTab("verified")}
-            className={cn(
-              "flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition-colors",
-              activeTab === "verified"
-                ? "border-[#134e4a] bg-[#134e4a] text-white"
-                : "border-[#e2dfd6] bg-white text-[#1a1c19] hover:border-[#cfc9bc]"
-            )}
-          >
-            <div>
-              <div className="flex items-center gap-1.5 text-sm font-semibold">
-                <ShieldCheck className="h-4 w-4 shrink-0" />
-                Antrean Prioritas Terverifikasi
-              </div>
-              <div
-                className={cn(
-                  "mt-0.5 text-xs",
-                  activeTab === "verified" ? "text-[#cde7e2]" : "text-[#646964]"
-                )}
-              >
-                Sudah dinilai petugas dan memiliki nomor urut resmi
-              </div>
-            </div>
-            <span
-              className={cn(
-                "rounded-md px-2.5 py-1 font-mono text-sm font-bold tabular-nums",
-                activeTab === "verified"
-                  ? "bg-white/15 text-white"
-                  : "bg-[#f1efe8] text-[#1a1c19]"
-              )}
-            >
-              {verifiedRanked.length}
-            </span>
-          </button>
+        <SegmentedTabs<PublicTab>
+          ariaLabel="Pemisahan laporan terverifikasi dan laporan menunggu verifikasi"
+          size="large"
+          value={activeTab}
+          onChange={setActiveTab}
+          options={[
+            {
+              value: "verified",
+              label: "Antrean Prioritas Terverifikasi",
+              subtitle:
+                "Sudah dinilai petugas dan memiliki nomor urut anggaran resmi",
+              icon: <ShieldCheck className="h-4 w-4 text-[#134e4a]" />,
+              count: verifiedFiltered.length,
+              activeTone: "teal",
+            },
+            {
+              value: "pending",
+              label: "Laporan Masuk — Menunggu Verifikasi",
+              subtitle:
+                "Baru dikirim sekolah, ditampilkan terbuka tanpa peringkat resmi",
+              icon: <Clock className="h-4 w-4 text-[#8f510d]" />,
+              count: pendingFiltered.length,
+              activeTone: "amber",
+            },
+          ]}
+        />
 
-          <button
-            type="button"
-            onClick={() => setActiveTab("pending")}
-            className={cn(
-              "flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition-colors",
-              activeTab === "pending"
-                ? "border-[#8f510d] bg-[#8f510d] text-white"
-                : "border-[#e2dfd6] bg-white text-[#1a1c19] hover:border-[#cfc9bc]"
-            )}
-          >
-            <div>
-              <div className="flex items-center gap-1.5 text-sm font-semibold">
-                <Clock className="h-4 w-4 shrink-0" />
-                Laporan Masuk — Menunggu Verifikasi
-              </div>
-              <div
-                className={cn(
-                  "mt-0.5 text-xs",
-                  activeTab === "pending" ? "text-[#fae5c8]" : "text-[#646964]"
-                )}
-              >
-                Baru dilaporkan sekolah, belum masuk peringkat resmi
-              </div>
-            </div>
-            <span
-              className={cn(
-                "rounded-md px-2.5 py-1 font-mono text-sm font-bold tabular-nums",
-                activeTab === "pending"
-                  ? "bg-white/15 text-white"
-                  : "bg-[#f1efe8] text-[#1a1c19]"
-              )}
-            >
-              {pendingReports.length}
-            </span>
-          </button>
-        </div>
-
-        {/* Category Filter Strip */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setCategoryFilter("all")}
-            className={cn(
-              "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-              categoryFilter === "all"
-                ? "bg-[#1a1c19] font-semibold text-white"
-                : "border border-[#e2dfd6] bg-white text-[#535853] hover:bg-[#f1efe8]"
-            )}
-          >
-            Semua Kategori
-          </button>
-          {(Object.keys(CATEGORY_LABELS) as DamageCategory[]).map((cat) => (
+        {/* Category + 3T + Search Filter Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#e2dfd6] bg-white p-3">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
-              key={cat}
               type="button"
-              onClick={() => setCategoryFilter(cat)}
+              onClick={() => setCategoryFilter("all")}
               className={cn(
-                "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-                categoryFilter === cat
+                "min-h-8 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+                categoryFilter === "all"
                   ? "bg-[#1a1c19] font-semibold text-white"
-                  : "border border-[#e2dfd6] bg-white text-[#535853] hover:bg-[#f1efe8]"
+                  : "border border-[#e2dfd6] bg-[#faf9f5] text-[#535853] hover:bg-[#f1efe8]"
               )}
             >
-              {CATEGORY_LABELS[cat]}
+              Semua Kategori
             </button>
-          ))}
+            {(Object.keys(CATEGORY_LABELS) as DamageCategory[]).map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategoryFilter(cat)}
+                className={cn(
+                  "min-h-8 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+                  categoryFilter === cat
+                    ? "bg-[#1a1c19] font-semibold text-white"
+                    : "border border-[#e2dfd6] bg-[#faf9f5] text-[#535853] hover:bg-[#f1efe8]"
+                )}
+              >
+                {CATEGORY_LABELS[cat]}
+              </button>
+            ))}
+
+            <button
+              type="button"
+              onClick={() => setOnlyRemote3t((v) => !v)}
+              className={cn(
+                "inline-flex min-h-8 items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
+                onlyRemote3t
+                  ? "bg-[#3b428a] font-semibold text-white"
+                  : "border border-[#cfd3ee] bg-[#f2f3fb] text-[#3b428a] hover:bg-[#e5e7f8]"
+              )}
+            >
+              <Compass className="h-3.5 w-3.5" />
+              Wilayah 3T
+            </button>
+          </div>
+
+          <div className="relative w-full sm:w-64">
+            <Search className="pointer-events-none absolute top-2.5 left-2.5 h-3.5 w-3.5 text-[#737873]" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari nama SD atau kecamatan..."
+              className="min-h-8 w-full rounded-lg border border-[#cfc9bc] bg-[#faf9f5] py-1.5 pr-3 pl-8 text-xs text-[#1a1c19] placeholder:text-[#8b8f8b] focus:border-[#134e4a] focus:bg-white"
+            />
+          </div>
         </div>
       </div>
 
+      {/* Transparency Alert Exclusively on Pending Tab (@coss.com Alert) */}
       {activeTab === "pending" && (
-        <div className="flex items-start gap-2.5 rounded-xl border border-[#eed39d] bg-[#fef8ec] px-4 py-3 text-xs leading-relaxed text-[#8f510d]">
-          <Info className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>
-            <strong>Catatan keterbukaan:</strong> Laporan di daftar ini baru
-            berstatus <em>Terkirim</em> dan belum diperiksa petugas. Untuk
-            menjaga keadilan antrean, laporan belum diberi nomor peringkat resmi
-            dan tetap dipisahkan dari Antrean Prioritas Terverifikasi.
-          </span>
-        </div>
+        <CivicAlert
+          variant="warning"
+          title="Catatan Keterbukaan: Mengapa laporan di tab ini belum memiliki nomor urut?"
+        >
+          Laporan di daftar ini baru berstatus <em>Terkirim</em> dan belum
+          diperiksa langsung oleh petugas Dinas atau Korwil 3T. Untuk mencegah
+          klaim sepihak menggeser sekolah lain, laporan baru dipisahkan secara
+          tegas hingga verifikasi lapangan selesai.
+        </CivicAlert>
       )}
 
-      {/* Report List */}
+      {/* Public Report Cards + Collapsible Incident Timeline & Photo Proof (@cnippet-dev) */}
       <div className="space-y-4">
         {activeList.length === 0 ? (
           <div className="rounded-xl border border-dashed border-[#cfc9bc] bg-white p-10 text-center text-sm text-[#646964]">
-            Belum ada laporan pada kategori dan tab ini.
+            Belum ada laporan yang cocok dengan filter pada tab ini.
           </div>
         ) : (
           activeList.map((report, idx) => {
             const school = schoolMap.get(report.school_id);
             const isExpanded = Boolean(expandedIds[report.id]);
+            const officialRank =
+              activeTab === "verified"
+                ? (officialRankById.get(report.id) ?? idx + 1)
+                : null;
             const osmUrl = school
               ? `https://www.openstreetmap.org/?mlat=${school.latitude}&mlon=${school.longitude}#map=16/${school.latitude}/${school.longitude}`
               : null;
@@ -211,24 +258,33 @@ export default function PublikPage() {
                 <PriorityExplainCard
                   report={report}
                   school={school}
-                  rank={activeTab === "verified" ? idx + 1 : null}
+                  rank={officialRank}
                   footer={
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#646964]">
                         <span>
-                          <strong className="tabular-nums text-[#1a1c19]">
+                          <strong className="font-mono tabular-nums text-[#1a1c19]">
                             {report.photos_json.length} foto
                           </strong>{" "}
-                          terbuka
+                          kerusakan terbuka
                         </span>
+                        {report.completion_photos_json.length > 0 && (
+                          <span className="font-medium text-[#1b603b]">
+                            ·{" "}
+                            <strong className="font-mono tabular-nums">
+                              {report.completion_photos_json.length} bukti
+                              selesai
+                            </strong>
+                          </span>
+                        )}
                         {osmUrl && (
                           <a
                             href={osmUrl}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-1 font-medium text-[#134e4a] hover:underline"
+                            className="inline-flex items-center gap-1 font-semibold text-[#134e4a] hover:underline"
                           >
-                            Lihat peta sekolah
+                            Peta lokasi sekolah
                             <ExternalLink className="h-3 w-3" />
                           </a>
                         )}
@@ -236,8 +292,9 @@ export default function PublikPage() {
 
                       <button
                         type="button"
+                        aria-expanded={isExpanded}
                         onClick={() => toggleExpand(report.id)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#cfc9bc] bg-white px-3 py-1.5 text-xs font-semibold text-[#1a1c19] transition-colors hover:bg-[#f1efe8]"
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#cfc9bc] bg-white px-3 py-1.5 text-xs font-semibold text-[#1a1c19] transition-colors hover:bg-[#f1efe8]"
                       >
                         {isExpanded ? (
                           <>
@@ -256,10 +313,10 @@ export default function PublikPage() {
                 />
 
                 {isExpanded && (
-                  <div className="space-y-5 rounded-xl border border-[#e2dfd6] bg-white p-4 sm:p-5">
+                  <div className="scope-dialog-panel space-y-5 rounded-xl border border-[#e2dfd6] bg-white p-4 sm:p-5">
                     <div>
                       <h4 className="mb-3 text-xs font-semibold uppercase tracking-[0.06em] text-[#646964]">
-                        Galeri Bukti &amp; Penandaan Titik Kerusakan
+                        Galeri Bukti Terbuka &amp; Penandaan Titik Kerusakan
                       </h4>
                       <DamageOverlayImage
                         photos={report.photos_json}
@@ -270,7 +327,7 @@ export default function PublikPage() {
 
                     <div className="border-t border-[#efede6] pt-4">
                       <h4 className="mb-3 text-xs font-semibold uppercase tracking-[0.06em] text-[#646964]">
-                        Linimasa 5 Tahap Perbaikan
+                        Jejak Audit 5 Tahap Perbaikan
                       </h4>
                       <StatusTimeline
                         currentStatus={report.status}

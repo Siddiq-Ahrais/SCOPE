@@ -8,14 +8,14 @@ import {
   ShieldAlert,
   UserCheck,
 } from "lucide-react";
+import { StatusBadge } from "@/components/ui/CivicPrimitives";
 import { formatDistance } from "@/lib/geo";
 import {
   CATEGORY_LABELS,
-  STATUS_LABELS,
   calculateTotalWaitingMonths,
   generateRankExplainability,
 } from "@/lib/scoring";
-import type { Report, ReportStatus, School } from "@/lib/types";
+import type { Report, School } from "@/lib/types";
 import { cn, formatScoreId } from "@/lib/utils";
 
 interface PriorityExplainCardProps {
@@ -24,14 +24,6 @@ interface PriorityExplainCardProps {
   rank: number | null;
   footer?: React.ReactNode;
 }
-
-const STATUS_STYLE: Record<ReportStatus, string> = {
-  submitted: "bg-[#fef8ec] text-[#8f510d] ring-[#eed39d]",
-  verified: "bg-[#eaf4f2] text-[#134e4a] ring-[#b6d8d2]",
-  budgeted: "bg-[#f2f3fb] text-[#3b428a] ring-[#cfd3ee]",
-  in_progress: "bg-[#eef4fa] text-[#1d4d7c] ring-[#bfd5ea]",
-  completed: "bg-[#edf7f1] text-[#1b603b] ring-[#b8dfc6]",
-};
 
 function ScoreMeter({
   value,
@@ -46,7 +38,7 @@ function ScoreMeter({
         <span
           key={step}
           className={cn(
-            "h-1.5 flex-1 rounded-full",
+            "h-1.5 flex-1 rounded-full transition-colors",
             step <= value
               ? urgent
                 ? "bg-[#b42318]"
@@ -59,6 +51,10 @@ function ScoreMeter({
   );
 }
 
+/**
+ * Replicates 21st.dev Incident Status Timeline (@cnippet-dev) card header & ledger anatomy
+ * with deterministic Indonesian rank explainability (Rp 0 runtime cost, zero hallucination).
+ */
 export function PriorityExplainCard({
   report,
   school,
@@ -88,12 +84,12 @@ export function PriorityExplainCard({
       className={cn(
         "overflow-hidden rounded-xl border bg-white transition-colors",
         report.is_safety_fast_track
-          ? "border-[#e6baba] border-l-4 border-l-[#b42318]"
+          ? "border-[#e6baba] border-l-4 border-l-[#b42318] bg-[#fdfaf9]/30"
           : "border-[#e2dfd6]"
       )}
     >
       <div className="p-4 sm:p-5">
-        {/* Header Row: Rank + School Identity + Priority Score */}
+        {/* Header Row: Official Rank / Pending Pill + School Identity + Priority Score */}
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 items-start gap-3">
             {rank !== null ? (
@@ -118,21 +114,14 @@ export function PriorityExplainCard({
 
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <h3 className="text-base font-bold leading-snug text-[#1a1c19]">
+                <h3 className="text-base font-bold leading-snug tracking-[-0.015em] text-[#1a1c19]">
                   {school?.name ?? "Sekolah Tidak Diketahui"}
                 </h3>
-                <span
-                  className={cn(
-                    "inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1",
-                    STATUS_STYLE[report.status]
-                  )}
-                >
-                  {STATUS_LABELS[report.status]}
-                </span>
+                <StatusBadge status={report.status} />
               </div>
 
               <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#646964]">
-                <span className="font-mono text-[#535853]">
+                <span className="font-mono font-medium tabular-nums text-[#535853]">
                   {report.report_code}
                 </span>
                 <span>·</span>
@@ -141,8 +130,11 @@ export function PriorityExplainCard({
                   <>
                     <span>·</span>
                     <span>
-                      NPSN <span className="font-mono">{school.npsn}</span> (
-                      {school.district})
+                      NPSN{" "}
+                      <span className="font-mono tabular-nums">
+                        {school.npsn}
+                      </span>{" "}
+                      ({school.district})
                     </span>
                   </>
                 )}
@@ -158,20 +150,23 @@ export function PriorityExplainCard({
             </div>
             <div
               className={cn(
-                "tabular-nums text-2xl font-bold leading-tight tracking-[-0.02em]",
+                "font-mono text-2xl font-bold leading-tight tracking-[-0.02em] tabular-nums",
                 report.is_safety_fast_track
                   ? "text-[#9f1d22]"
                   : "text-[#1a1c19]"
               )}
             >
               {formatScoreId(report.priority_score)}
-              <span className="text-xs font-normal text-[#737873]"> / 5,00</span>
+              <span className="font-sans text-xs font-normal text-[#737873]">
+                {" "}
+                / 5,00
+              </span>
             </div>
           </div>
         </div>
 
-        {/* Focused Operational Signal Row (Only meaningful flags + quiet GPS status) */}
-        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-[#f1efe8] pt-3 text-xs">
+        {/* Focused Operational Signal Strip */}
+        <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 border-t border-[#f1efe8] pt-3 text-xs">
           {report.is_safety_fast_track && (
             <span className="inline-flex items-center gap-1 rounded-md bg-[#fdf2f2] px-2 py-0.5 font-semibold text-[#9f1d22] ring-1 ring-[#efcaca]">
               <ShieldAlert className="h-3.5 w-3.5" />
@@ -200,7 +195,7 @@ export function PriorityExplainCard({
               <UserCheck className="h-3.5 w-3.5" />
               Perlu Telaah Manual
               {report.ai_confidence !== null && (
-                <span className="tabular-nums opacity-80">
+                <span className="font-mono tabular-nums opacity-80">
                   ({Math.round(report.ai_confidence * 100)}%)
                 </span>
               )}
@@ -209,7 +204,7 @@ export function PriorityExplainCard({
 
           <span
             className={cn(
-              "inline-flex items-center gap-1 font-medium",
+              "inline-flex items-center gap-1 font-medium tabular-nums",
               hasSpecialFlags && "sm:ml-auto",
               report.location_verified ? "text-[#1b603b]" : "text-[#8f510d]"
             )}
@@ -221,16 +216,23 @@ export function PriorityExplainCard({
           </span>
         </div>
 
-        {/* 4-Parameter Ledger Grid */}
+        {/* 4-Parameter Deterministic Ledger Grid */}
         <div className="mt-3.5 grid grid-cols-2 divide-y divide-[#efede6] overflow-hidden rounded-lg border border-[#e7e4dc] bg-[#faf9f5] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
           <div className="p-2.5 sm:p-3">
             <div className="flex items-center justify-between text-[11px] text-[#646964]">
               <span>Kerusakan (K)</span>
-              <span className="text-[10px] text-[#737873]">
+              <span
+                className={cn(
+                  "rounded px-1 py-0.2 font-mono text-[10px] font-semibold",
+                  report.final_k !== null
+                    ? "bg-[#e7e4dc] text-[#1a1c19]"
+                    : "bg-[#fef8ec] text-[#8f510d]"
+                )}
+              >
                 {report.final_k !== null ? "Final" : "Est."}
               </span>
             </div>
-            <div className="mt-0.5 tabular-nums text-sm font-bold text-[#1a1c19]">
+            <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-[#1a1c19]">
               {effectiveK}
               <span className="text-xs font-normal text-[#737873]">/5</span>
             </div>
@@ -240,13 +242,20 @@ export function PriorityExplainCard({
           <div className="border-l border-[#efede6] p-2.5 sm:border-l-0 sm:p-3">
             <div className="flex items-center justify-between text-[11px] text-[#646964]">
               <span>Keselamatan (B)</span>
-              <span className="text-[10px] text-[#737873]">
+              <span
+                className={cn(
+                  "rounded px-1 py-0.2 font-mono text-[10px] font-semibold",
+                  report.final_b !== null
+                    ? "bg-[#e7e4dc] text-[#1a1c19]"
+                    : "bg-[#fef8ec] text-[#8f510d]"
+                )}
+              >
                 {report.final_b !== null ? "Final" : "Est."}
               </span>
             </div>
             <div
               className={cn(
-                "mt-0.5 tabular-nums text-sm font-bold",
+                "mt-0.5 font-mono text-sm font-bold tabular-nums",
                 effectiveB === 5 ? "text-[#9f1d22]" : "text-[#1a1c19]"
               )}
             >
@@ -259,11 +268,11 @@ export function PriorityExplainCard({
           <div className="p-2.5 sm:p-3">
             <div className="flex items-center justify-between text-[11px] text-[#646964]">
               <span>Siswa (D)</span>
-              <span className="tabular-nums text-[10px] text-[#737873]">
+              <span className="font-mono text-[10px] tabular-nums text-[#737873]">
                 {report.affected_students} anak
               </span>
             </div>
-            <div className="mt-0.5 tabular-nums text-sm font-bold text-[#1a1c19]">
+            <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-[#1a1c19]">
               {report.score_d}
               <span className="text-xs font-normal text-[#737873]">/5</span>
             </div>
@@ -273,11 +282,11 @@ export function PriorityExplainCard({
           <div className="border-l border-[#efede6] p-2.5 sm:border-l-0 sm:p-3">
             <div className="flex items-center justify-between text-[11px] text-[#646964]">
               <span>Tunggu (T)</span>
-              <span className="tabular-nums text-[10px] text-[#737873]">
+              <span className="font-mono text-[10px] tabular-nums text-[#737873]">
                 {totalWait} bln
               </span>
             </div>
-            <div className="mt-0.5 tabular-nums text-sm font-bold text-[#1a1c19]">
+            <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-[#1a1c19]">
               {report.score_t}
               <span className="text-xs font-normal text-[#737873]">/5</span>
             </div>
@@ -285,13 +294,12 @@ export function PriorityExplainCard({
           </div>
         </div>
 
-        {/* Deterministic Explainability Statement */}
-        <p className="mt-3.5 border-l-2 border-[#134e4a] bg-[#f7f6f2] px-3 py-2 text-xs leading-relaxed text-[#343834]">
+        {/* Plain-Language Deterministic Explainability Callout */}
+        <p className="mt-3.5 rounded-r-md border-l-2 border-[#134e4a] bg-[#f7f6f2] px-3.5 py-2.5 text-xs leading-relaxed text-[#343834]">
           {explanation}
         </p>
       </div>
 
-      {/* Integrated Action Footer Band */}
       {footer && (
         <div className="border-t border-[#efede6] bg-[#faf9f5] px-4 py-2.5 sm:px-5">
           {footer}

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_PRIORITY_WEIGHTS,
   calculatePriorityScore,
+  computeKpiSummary,
   isAiOfficerAgreed,
   mapStudentsToScoreD,
   mapWaitMonthsToScoreT,
@@ -9,7 +10,8 @@ import {
   validateWeightGuardrails,
 } from "../scoring";
 import { calculateHaversineMeters, evaluateSchoolProximity } from "../geo";
-import { SEED_REPORTS } from "../mock-data";
+import { SEED_REPORTS, SEED_SCHOOLS } from "../mock-data";
+import { formatActorRoleLabel } from "../utils";
 
 describe("SCOPE Frontend Scoring Engine Compatibility (PRD v2.0)", () => {
   it("menghitung benchmark proposal: K=5, B=5, D=4 (120 siswa), T=4 (14 bln) => 4.70", () => {
@@ -65,6 +67,21 @@ describe("SCOPE Frontend Scoring Engine Compatibility (PRD v2.0)", () => {
     expect(ranked.every((r) => r.status !== "submitted")).toBe(true);
     expect(ranked[0].id).toBe("rep-001");
     expect(ranked[0].is_safety_fast_track).toBe(true);
+  });
+
+  it("menyelaraskan computeKpiSummary dengan kontrak GET /api/kpi dan memformat label peran DB", () => {
+    const kpi = computeKpiSummary(SEED_REPORTS, SEED_SCHOOLS);
+    expect(kpi.total_reports).toBe(5);
+    expect(kpi.verified_count).toBe(4);
+    expect(kpi.fast_track_count).toBe(1);
+    expect(kpi.ai_officer_agreement_rate).toBe(100);
+    // 4 dari 5 laporan memiliki >= 2 foto (wide_shot + damage_detail)
+    expect(kpi.completeness_rate).toBe(80);
+
+    expect(formatActorRoleLabel("kepala_sekolah")).toBe("Kepala Sekolah");
+    expect(formatActorRoleLabel("admin_dinas")).toBe("Admin Dinas");
+    expect(formatActorRoleLabel("korwil_3t")).toBe("Korwil 3T");
+    expect(formatActorRoleLabel("system_seed")).toBe("Sistem Default");
   });
 });
 

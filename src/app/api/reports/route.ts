@@ -23,7 +23,11 @@ import {
   REPORT_PHOTOS_BUCKET,
   uploadReportPhotos,
 } from "@/lib/supabase";
-import type { ReportWithSchool, School } from "@/lib/types";
+import type {
+  ReportStatusHistoryEntry,
+  ReportWithSchool,
+  School,
+} from "@/lib/types";
 import {
   createReportFieldsSchema,
   reportsFilterQuerySchema,
@@ -86,7 +90,15 @@ export async function GET(request: NextRequest) {
       query = query.eq("needs_field_verification", filters.needs_field_verification);
     }
 
-    const { data, error } = await query;
+    const [reportsRes, historyRes] = await Promise.all([
+      query,
+      supabase
+        .from("report_status_history")
+        .select("*")
+        .order("created_at", { ascending: true }),
+    ]);
+
+    const { data, error } = reportsRes;
     if (error) {
       return jsonError(
         `Gagal memuat daftar laporan: ${error.message}`,
@@ -94,6 +106,15 @@ export async function GET(request: NextRequest) {
         undefined,
         auth.rateLimit
       );
+    }
+
+    const historyByReport = new Map<string, ReportStatusHistoryEntry[]>();
+    if (!historyRes.error && Array.isArray(historyRes.data)) {
+      for (const entry of historyRes.data as ReportStatusHistoryEntry[]) {
+        const list = historyByReport.get(entry.report_id) ?? [];
+        list.push(entry);
+        historyByReport.set(entry.report_id, list);
+      }
     }
 
     const now = new Date();
@@ -110,7 +131,9 @@ export async function GET(request: NextRequest) {
         continue;
       }
 
-      const item = hydrateReportWithSchool(normalizeReportRow(rawReport), school, weights, {
+      const normalized = normalizeReportRow(rawReport);
+      const item = hydrateReportWithSchool(normalized, school, weights, {
+        status_history: historyByReport.get(normalized.id) ?? [],
         now,
       });
 
