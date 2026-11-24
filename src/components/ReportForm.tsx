@@ -11,11 +11,16 @@ import {
   MapPin,
   Navigation,
   Paintbrush,
-  Search,
   Send,
   ShieldCheck,
 } from "lucide-react";
-import { CivicAlert, CivicDialog } from "@/components/ui/CivicPrimitives";
+import {
+  CivicAlert,
+  CivicDialog,
+  CommandCombobox,
+  SpringNumber,
+  type CommandComboboxOption,
+} from "@/components/ui/CivicPrimitives";
 import { evaluateSchoolProximity, formatDistance } from "@/lib/geo";
 import {
   CATEGORY_LABELS,
@@ -50,13 +55,12 @@ interface ReportFormProps {
 }
 
 /**
- * Replicates 21st.dev Sectioned Form Layout 02 (@clevision) + Alert (@coss.com)
- * + Approval Card (@syeddhasnainn) + Dialog (@efferd).
+ * Sectioned field report form with keyboard-navigable CommandCombobox (`/` shortcut),
+ * live SpringNumber D-score readout, 3-layer face privacy workflow, and non-blocking 500m GPS guardrail.
  */
 export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
-  const { schools, submitReport, setRole } = useScopeStore();
+  const { schools, schoolMap, submitReport, setRole } = useScopeStore();
 
-  const [schoolSearch, setSchoolSearch] = useState("");
   const [schoolId, setSchoolId] = useState(schools[0]?.id ?? "");
   const [category, setCategory] = useState<DamageCategory>("atap");
   const [damageScope, setDamageScope] = useState<DamageScope>("ruang_tertentu");
@@ -95,36 +99,33 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
   const [submittedResult, setSubmittedResult] = useState<Report | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const filteredSchools = useMemo(() => {
-    const q = schoolSearch.trim().toLowerCase();
-    if (!q) return schools;
-    return schools.filter(
-      (s) =>
-        s.name.toLowerCase().includes(q) ||
-        s.npsn.includes(q) ||
-        s.district.toLowerCase().includes(q)
-    );
-  }, [schools, schoolSearch]);
-
-  useEffect(() => {
-    if (
-      filteredSchools.length > 0 &&
-      !filteredSchools.some((s) => s.id === schoolId)
-    ) {
-      const nextSchool = filteredSchools[0];
-      setSchoolId(nextSchool.id);
-      setAffectedStudents((prev) => Math.min(prev, nextSchool.student_count));
-    }
-  }, [filteredSchools, schoolId]);
+  const schoolOptions = useMemo<CommandComboboxOption[]>(
+    () =>
+      schools.map((s) => ({
+        id: s.id,
+        title: s.name,
+        code: `NPSN ${s.npsn}`,
+        subtitle: `${s.district} · ${s.student_count} siswa terdaftar`,
+        badgeText: s.is_remote_3t ? "Wilayah 3T" : undefined,
+        badgeTone: "indigo",
+        keywords: `${s.name} ${s.npsn} ${s.district}`,
+      })),
+    [schools]
+  );
 
   const selectedSchool = useMemo(
-    () =>
-      filteredSchools.find((s) => s.id === schoolId) ??
-      schools.find((s) => s.id === schoolId) ??
-      filteredSchools[0] ??
-      schools[0],
-    [filteredSchools, schools, schoolId]
+    () => schoolMap.get(schoolId) ?? schools[0],
+    [schoolMap, schoolId, schools]
   );
+
+  const handleSelectSchool = (nextId: string) => {
+    setSchoolId(nextId);
+    setConflictInfo(null);
+    const found = schoolMap.get(nextId);
+    if (found && affectedStudents > found.student_count) {
+      setAffectedStudents(found.student_count);
+    }
+  };
 
   const proximityPreview = useMemo(() => {
     if (!selectedSchool) return null;
@@ -330,7 +331,7 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
   };
 
   if (submittedResult) {
-    const school = schools.find((s) => s.id === submittedResult.school_id);
+    const school = schoolMap.get(submittedResult.school_id);
     return (
       <div className="overflow-hidden rounded-xl border border-[#b8dfc6] bg-white">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#efede6] bg-[#edf7f1]/65 p-5 sm:p-6">
@@ -354,7 +355,7 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
           <button
             type="button"
             onClick={resetForNewReport}
-            className="min-h-10 rounded-lg border border-[#cfc9bc] bg-white px-3.5 py-2 text-xs font-semibold text-[#1a1c19] transition-colors hover:bg-[#f1efe8]"
+            className="scope-press min-h-10 rounded-lg border border-[#cfc9bc] bg-white px-3.5 py-2 text-xs font-semibold text-[#1a1c19] hover:bg-[#f1efe8]"
           >
             Buat Laporan Lain
           </button>
@@ -390,7 +391,7 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
           </div>
 
           {submittedResult.ai_hazard_summary && (
-            <p className="rounded-r-md border-l-2 border-[#134e4a] bg-[#f7f6f2] px-3.5 py-2.5 text-xs leading-relaxed text-[#343834]">
+            <p className="border-l-2 border-[#134e4a] pl-3.5 text-xs leading-relaxed text-[#343834]">
               <strong className="text-[#1a1c19]">Catatan Telaah Awal:</strong>{" "}
               {submittedResult.ai_hazard_summary}
             </p>
@@ -405,7 +406,7 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
             <Link
               href="/dinas"
               onClick={() => setRole("admin_dinas")}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#134e4a] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0e3b38]"
+              className="scope-press inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#134e4a] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0e3b38]"
             >
               Buka di Dasbor Verifikasi Dinas
               <ArrowRight className="h-3.5 w-3.5" />
@@ -413,7 +414,7 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
             <Link
               href="/publik"
               onClick={() => setRole("publik")}
-              className="inline-flex min-h-10 items-center rounded-lg border border-[#cfc9bc] bg-white px-4 py-2 text-xs font-semibold text-[#1a1c19] transition-colors hover:bg-[#f1efe8]"
+              className="scope-press inline-flex min-h-10 items-center rounded-lg border border-[#cfc9bc] bg-white px-4 py-2 text-xs font-semibold text-[#1a1c19] hover:bg-[#f1efe8]"
             >
               Pantau di Papan Publik
             </Link>
@@ -428,7 +429,7 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
       onSubmit={handleValidateBeforeAttest}
       className="divide-y divide-[#efede6] overflow-hidden rounded-xl border border-[#e2dfd6] bg-white"
     >
-      {/* Section 01: School Identity */}
+      {/* Section 01: School Identity via Unified Keyboard CommandCombobox */}
       <fieldset id="step-sekolah" className="space-y-3.5 p-5 sm:p-6">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <legend className="text-sm font-bold text-[#1a1c19]">
@@ -437,56 +438,22 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
             </span>
             Pilih SD Negeri
           </legend>
-          <span className="inline-flex items-center gap-1 rounded-md bg-[#f1efe8] px-2 py-0.5 text-[11px] font-medium text-[#535853]">
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#646964]">
             <Lock className="h-3 w-3 text-[#134e4a]" />
             Jumlah siswa dikelola Dinas Pendidikan
           </span>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-[#737873]" />
-            <input
-              type="text"
-              value={schoolSearch}
-              onChange={(e) => setSchoolSearch(e.target.value)}
-              placeholder="Cari nama SD, kecamatan, atau NPSN..."
-              className="min-h-11 w-full rounded-lg border border-[#cfc9bc] bg-white py-2 pr-3 pl-9 text-sm text-[#1a1c19] placeholder:text-[#8b8f8b] focus:border-[#134e4a]"
-            />
-          </div>
-
-          <select
-            aria-label="Pilih Sekolah Dasar Negeri"
-            value={selectedSchool?.id ?? ""}
-            onChange={(e) => {
-              const nextId = e.target.value;
-              setSchoolId(nextId);
-              setConflictInfo(null);
-              const found = schools.find((s) => s.id === nextId);
-              if (found && affectedStudents > found.student_count) {
-                setAffectedStudents(found.student_count);
-              }
-            }}
-            className="min-h-11 w-full rounded-lg border border-[#cfc9bc] bg-white px-3 py-2.5 text-sm font-medium text-[#1a1c19] focus:border-[#134e4a]"
-          >
-            {filteredSchools.length === 0 ? (
-              <option value="" disabled>
-                Tidak ada sekolah yang cocok dengan pencarian
-              </option>
-            ) : (
-              filteredSchools.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} — NPSN {s.npsn} ({s.district}) · {s.student_count}{" "}
-                  siswa
-                  {s.is_remote_3t ? " [3T]" : ""}
-                </option>
-              ))
-            )}
-          </select>
-        </div>
+        <CommandCombobox
+          options={schoolOptions}
+          value={selectedSchool?.id ?? ""}
+          onChange={handleSelectSchool}
+          placeholder="Cari nama SD Negeri, kecamatan, atau ketik NPSN (tekan /)..."
+          enableSlashShortcut={true}
+        />
 
         {selectedSchool && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-[#efede6] bg-[#faf9f5] px-3.5 py-2.5 text-xs text-[#535853]">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[#535853]">
             <span>
               NPSN{" "}
               <strong className="font-mono tabular-nums text-[#1a1c19]">
@@ -575,8 +542,13 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
               >
                 Siswa Terdampak Langsung
               </label>
-              <span className="rounded-md bg-[#eaf4f2] px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-[#134e4a] ring-1 ring-[#b6d8d2]">
-                Skor D = {mapStudentsToScoreD(affectedStudents || 1)}/5
+              <span className="rounded-md bg-[#eaf4f2] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#134e4a] ring-1 ring-[#b6d8d2]">
+                <SpringNumber
+                  value={mapStudentsToScoreD(affectedStudents || 1)}
+                  decimals={0}
+                  prefix="Skor D = "
+                  suffix="/5"
+                />
               </span>
             </div>
             <input
@@ -711,7 +683,7 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
             type="button"
             disabled={gpsLoading}
             onClick={handleCaptureGps}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#1a1c19] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#2d312d] disabled:opacity-60"
+            className="scope-press inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#1a1c19] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#2d312d] disabled:opacity-60"
           >
             <Navigation className="h-3.5 w-3.5" />
             {gpsLoading ? "Mengambil lokasi..." : "Ambil Lokasi Saat Ini"}
@@ -724,21 +696,21 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
             <button
               type="button"
               onClick={() => handleSimulateGps("near")}
-              className="min-h-9 rounded-lg border border-[#b8dfc6] bg-[#edf7f1] px-2.5 py-1.5 text-xs font-semibold text-[#1b603b] transition-colors hover:bg-[#dff1e5]"
+              className="scope-press min-h-9 rounded-lg border border-[#b8dfc6] bg-[#edf7f1] px-2.5 py-1.5 text-xs font-semibold text-[#1b603b] hover:bg-[#dff1e5]"
             >
               Area Sekolah (≤ 500 m)
             </button>
             <button
               type="button"
               onClick={() => handleSimulateGps("far")}
-              className="min-h-9 rounded-lg border border-[#eed39d] bg-[#fef8ec] px-2.5 py-1.5 text-xs font-semibold text-[#8f510d] transition-colors hover:bg-[#fcefda]"
+              className="scope-press min-h-9 rounded-lg border border-[#eed39d] bg-[#fef8ec] px-2.5 py-1.5 text-xs font-semibold text-[#8f510d] hover:bg-[#fcefda]"
             >
               Titik Sinyal Desa (&gt; 500 m)
             </button>
           </div>
         </div>
 
-        {/* Semantic GPS Alert (@coss.com Alert) */}
+        {/* Semantic GPS Alert */}
         {proximityPreview === null ? (
           <CivicAlert
             variant="info"
@@ -811,7 +783,7 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
                     onClick={() =>
                       setOpenBlurRequest({ index: idx, nonce: Date.now() })
                     }
-                    className="inline-flex items-center gap-1 rounded-lg bg-[#9f1d22] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#7d171b]"
+                    className="scope-press inline-flex items-center gap-1 rounded-lg bg-[#9f1d22] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#7d171b]"
                   >
                     <Paintbrush className="h-3.5 w-3.5" />
                     Buka Sensor Foto #{idx + 1}
@@ -849,7 +821,7 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
           </p>
           <button
             type="submit"
-            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#134e4a] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0e3b38]"
+            className="scope-press inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#134e4a] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0e3b38]"
           >
             <Send className="h-4 w-4" />
             Lanjut ke Konfirmasi
@@ -857,7 +829,7 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
         </div>
       </div>
 
-      {/* Layer-3 Final Attestation Modal (@syeddhasnainn Approval Card + @efferd Dialog) */}
+      {/* Layer-3 Final Attestation Modal */}
       <CivicDialog
         open={showAttestationModal}
         onClose={() => setShowAttestationModal(false)}
@@ -872,7 +844,7 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
               type="button"
               disabled={submitting}
               onClick={() => setShowAttestationModal(false)}
-              className="min-h-10 rounded-lg border border-[#cfc9bc] bg-white px-3.5 py-2 text-xs font-semibold text-[#535853] hover:bg-[#f1efe8]"
+              className="scope-press min-h-10 rounded-lg border border-[#cfc9bc] bg-white px-3.5 py-2 text-xs font-semibold text-[#535853] hover:bg-[#f1efe8]"
             >
               Periksa Kembali
             </button>
@@ -880,7 +852,7 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
               type="button"
               disabled={!attestDataTruth || !attestPrivacySafe || submitting}
               onClick={handleConfirmFinalSubmit}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#134e4a] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0e3b38] disabled:cursor-not-allowed disabled:bg-[#cfc9bc]"
+              className="scope-press inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#134e4a] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0e3b38] disabled:cursor-not-allowed disabled:bg-[#cfc9bc]"
             >
               <Check className="h-4 w-4" />
               {submitting ? "Memproses & Mengirim..." : "Kirim Laporan Sekarang"}

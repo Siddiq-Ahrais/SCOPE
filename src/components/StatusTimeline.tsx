@@ -17,8 +17,8 @@ interface StatusTimelineProps {
 }
 
 /**
- * Replicates 21st.dev Process Timeline (@shadcnui-blocks timeline-05)
- * for SCOPE's 5-stage repair accountability trail.
+ * 5-stage civic repair accountability timeline with subtle active-stage pulse
+ * and hairline progress connectors.
  */
 export function StatusTimeline({
   currentStatus,
@@ -41,16 +41,18 @@ export function StatusTimeline({
           const isCompletedStep =
             idx < currentIdx ||
             (currentStatus === "completed" && idx === currentIdx);
+          const isActiveInProgress =
+            isCurrent && currentStatus !== "completed";
           const log = historyByStatus.get(status);
 
           return (
             <li key={status} className="relative flex gap-3 sm:block">
-              {/* Desktop horizontal connector */}
+              {/* Desktop horizontal hairline connector */}
               {idx < STATUS_ORDER.length - 1 && (
                 <div
                   aria-hidden="true"
                   className={cn(
-                    "hidden sm:block sm:absolute sm:top-3.5 sm:left-7 sm:right-[-0.75rem] sm:h-[2px]",
+                    "hidden transition-colors duration-300 sm:absolute sm:top-3.5 sm:right-[-0.75rem] sm:left-7 sm:block sm:h-[2px]",
                     idx < currentIdx ? "bg-[#1b603b]" : "bg-[#e2dfd6]"
                   )}
                 />
@@ -60,26 +62,26 @@ export function StatusTimeline({
               <div className="relative z-10 flex shrink-0 flex-col items-center sm:mb-2.5 sm:items-start">
                 <span
                   className={cn(
-                    "flex h-7 w-7 items-center justify-center rounded-full border font-mono text-xs font-bold tabular-nums transition-colors",
+                    "flex h-7 w-7 items-center justify-center rounded-full border font-mono text-xs font-bold tabular-nums transition-colors duration-200",
                     isCompletedStep
                       ? cn(
                           "border-[#1b603b] bg-[#1b603b] text-white",
                           isCurrent && "ring-4 ring-[#edf7f1]"
                         )
-                      : isCurrent
-                        ? "border-[#134e4a] bg-[#134e4a] text-white ring-4 ring-[#eaf4f2]"
+                      : isActiveInProgress
+                        ? "scope-stage-pulse border-[#134e4a] bg-[#134e4a] text-white ring-4 ring-[#eaf4f2]"
                         : "border-[#cfc9bc] bg-white text-[#737873]"
                   )}
                 >
                   {reached ? <Check className="h-3.5 w-3.5" /> : idx + 1}
                 </span>
 
-                {/* Mobile vertical connector */}
+                {/* Mobile vertical hairline connector */}
                 {idx < STATUS_ORDER.length - 1 && (
                   <span
                     aria-hidden="true"
                     className={cn(
-                      "mt-1 w-[2px] flex-1 sm:hidden",
+                      "mt-1 w-[2px] flex-1 transition-colors duration-300 sm:hidden",
                       idx < currentIdx ? "bg-[#1b603b]" : "bg-[#e2dfd6]"
                     )}
                   />
@@ -89,7 +91,7 @@ export function StatusTimeline({
               {/* Step Detail Card */}
               <div
                 className={cn(
-                  "flex-1 pb-2 sm:pb-0",
+                  "flex-1 pb-2 transition-colors sm:pb-0",
                   isCurrent &&
                     (currentStatus === "completed"
                       ? "rounded-lg border border-[#b8dfc6] bg-[#edf7f1]/65 p-2.5 sm:-mx-1"

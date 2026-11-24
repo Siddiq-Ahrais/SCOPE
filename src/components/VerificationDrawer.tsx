@@ -12,7 +12,11 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { CivicAlert, StatusBadge } from "@/components/ui/CivicPrimitives";
+import {
+  CivicAlert,
+  SpringNumber,
+  StatusBadge,
+} from "@/components/ui/CivicPrimitives";
 import { formatDistance } from "@/lib/geo";
 import {
   compressSourceToTargetKb,
@@ -358,7 +362,7 @@ export function VerificationDrawer({
               type="button"
               onClick={requestClose}
               aria-label="Tutup panel verifikasi"
-              className="rounded-lg border border-[#e2dfd6] bg-[#faf9f5] p-2 text-[#535853] transition-colors hover:bg-[#f1efe8] hover:text-[#1a1c19]"
+              className="scope-press rounded-lg border border-[#e2dfd6] bg-[#faf9f5] p-2 text-[#535853] hover:bg-[#f1efe8] hover:text-[#1a1c19]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -413,7 +417,7 @@ export function VerificationDrawer({
             <DamageOverlayImage
               photos={report.photos_json}
               detections={report.ai_detections_json}
-              completionPhotos={report.completion_photos_json}
+              completionPhotos={completionPhotos}
             />
           </section>
 
@@ -602,7 +606,9 @@ export function VerificationDrawer({
                 )}
                 {previewPriorityScore !== null && (
                   <span className="rounded-md bg-[#eaf4f2] px-2.5 py-0.5 font-mono text-xs font-bold tabular-nums text-[#134e4a] ring-1 ring-[#b6d8d2]">
-                    Skor: {formatScoreId(previewPriorityScore)}/5,00
+                    Skor:{" "}
+                    <SpringNumber value={previewPriorityScore} decimals={2} />
+                    /5,00
                   </span>
                 )}
               </div>
@@ -629,19 +635,20 @@ export function VerificationDrawer({
                     <button
                       key={val}
                       type="button"
+                      aria-pressed={finalK === val}
                       onClick={() => setFinalK(val)}
                       className={cn(
-                        "min-h-11 rounded-lg border py-2 font-mono text-xs font-bold tabular-nums transition-colors",
+                        "scope-press min-h-11 rounded-lg border py-2 font-mono text-xs font-bold tabular-nums",
                         finalK === val
-                          ? "border-[#134e4a] bg-[#134e4a] text-white"
-                          : "border-[#cfc9bc] bg-[#faf9f5] text-[#1a1c19] hover:bg-[#f1efe8]"
+                          ? "border-[#134e4a] bg-[#134e4a] text-white shadow-xs ring-2 ring-[#134e4a]/25"
+                          : "border-[#cfc9bc] bg-[#faf9f5] text-[#1a1c19] hover:border-[#134e4a]/60 hover:bg-[#f1efe8]"
                       )}
                     >
                       {val}
                     </button>
                   ))}
                 </div>
-                <p className="mt-1.5 text-[11px] text-[#535853]">
+                <p className="mt-1.5 min-h-[1.25rem] text-[11px] text-[#535853] transition-opacity duration-150">
                   {finalK
                     ? K_SCALE_LABELS[finalK]
                     : "Belum dipilih — ketuk angka 1 sampai 5"}
@@ -657,21 +664,22 @@ export function VerificationDrawer({
                     <button
                       key={val}
                       type="button"
+                      aria-pressed={finalB === val}
                       onClick={() => setFinalB(val)}
                       className={cn(
-                        "min-h-11 rounded-lg border py-2 font-mono text-xs font-bold tabular-nums transition-colors",
+                        "scope-press min-h-11 rounded-lg border py-2 font-mono text-xs font-bold tabular-nums",
                         finalB === val
                           ? val === 5
-                            ? "border-[#9f1d22] bg-[#9f1d22] text-white"
-                            : "border-[#134e4a] bg-[#134e4a] text-white"
-                          : "border-[#cfc9bc] bg-[#faf9f5] text-[#1a1c19] hover:bg-[#f1efe8]"
+                            ? "border-[#9f1d22] bg-[#9f1d22] text-white shadow-xs ring-2 ring-[#9f1d22]/25"
+                            : "border-[#134e4a] bg-[#134e4a] text-white shadow-xs ring-2 ring-[#134e4a]/25"
+                          : "border-[#cfc9bc] bg-[#faf9f5] text-[#1a1c19] hover:border-[#134e4a]/60 hover:bg-[#f1efe8]"
                       )}
                     >
                       {val}
                     </button>
                   ))}
                 </div>
-                <p className="mt-1.5 text-[11px] text-[#535853]">
+                <p className="mt-1.5 min-h-[1.25rem] text-[11px] text-[#535853] transition-opacity duration-150">
                   {finalB
                     ? B_SCALE_LABELS[finalB]
                     : "Belum dipilih — ketuk angka 1 sampai 5"}
@@ -783,7 +791,7 @@ export function VerificationDrawer({
               <button
                 type="submit"
                 disabled={savingVerify}
-                className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#134e4a] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0e3b38] disabled:opacity-60"
+                className="scope-press inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#134e4a] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0e3b38] disabled:opacity-60"
               >
                 <CheckCircle2 className="h-4 w-4" />
                 {savingVerify
@@ -849,7 +857,7 @@ export function VerificationDrawer({
                         type="button"
                         disabled={uploadingComp || completionPhotos.length >= 5}
                         onClick={() => completionFileRef.current?.click()}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#cfc9bc] bg-white px-3 py-1.5 text-xs font-semibold text-[#1a1c19] transition-colors hover:bg-[#f1efe8] disabled:opacity-50"
+                        className="scope-press inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#cfc9bc] bg-white px-3 py-1.5 text-xs font-semibold text-[#1a1c19] hover:bg-[#f1efe8] disabled:opacity-50"
                       >
                         <Camera className="h-3.5 w-3.5 text-[#1b603b]" />
                         {uploadingComp
@@ -904,7 +912,7 @@ export function VerificationDrawer({
                               : undefined
                           }
                           className={cn(
-                            "min-h-10 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors",
+                            "scope-press min-h-10 rounded-lg px-3.5 py-2 text-xs font-semibold",
                             isCurrent
                               ? "cursor-not-allowed bg-[#f1efe8] text-[#8b8f8b]"
                               : st === "completed"

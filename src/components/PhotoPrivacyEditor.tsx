@@ -286,7 +286,7 @@ export function PhotoPrivacyEditor({
         </button>
       </div>
 
-      {/* Native Multi-Image Dropzone (@arunjdass + @anubra266) */}
+      {/* Native Multi-Image Dropzone with tactile drag elevation */}
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -295,9 +295,9 @@ export function PhotoPrivacyEditor({
         onDragLeave={() => setIsDragging(false)}
         onDrop={handleDrop}
         className={cn(
-          "rounded-xl border border-dashed p-4 transition-colors",
+          "rounded-xl border border-dashed p-4 transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
           isDragging
-            ? "border-[#134e4a] bg-[#eaf4f2]/50"
+            ? "scale-[1.005] border-[#134e4a] bg-[#eaf4f2]/60 shadow-sm"
             : "border-[#cfc9bc] bg-[#faf9f5]"
         )}
       >
@@ -330,7 +330,7 @@ export function PhotoPrivacyEditor({
             type="button"
             disabled={compressing || photos.length >= 5}
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#134e4a] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0e3b38] disabled:cursor-not-allowed disabled:opacity-50"
+            className="scope-press inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#134e4a] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0e3b38] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Camera className="h-4 w-4" />
             {compressing
@@ -509,14 +509,14 @@ export function PhotoPrivacyEditor({
       >
         <div className="space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#e7e4dc] bg-[#faf9f5] px-3.5 py-2.5 text-xs">
-            <div className="flex items-center gap-2 font-medium text-[#1a1c19]">
+            <div className="flex flex-wrap items-center gap-2 font-medium text-[#1a1c19]">
               <Eraser className="h-4 w-4 text-[#134e4a]" />
               <span>Ukuran Kuas</span>
               <button
                 type="button"
                 onClick={() => setBrushRadius((r) => Math.max(12, r - 6))}
                 aria-label="Perkecil kuas"
-                className="rounded border border-[#cfc9bc] bg-white p-1 text-[#535853] hover:bg-[#f1efe8]"
+                className="scope-press rounded border border-[#cfc9bc] bg-white p-1 text-[#535853] hover:bg-[#f1efe8]"
               >
                 <Minus className="h-3 w-3" />
               </button>
@@ -526,16 +526,34 @@ export function PhotoPrivacyEditor({
                 max={60}
                 value={brushRadius}
                 onChange={(e) => setBrushRadius(Number(e.target.value))}
+                style={
+                  {
+                    "--range-fill-pct": `${((brushRadius - 12) / (60 - 12)) * 100}%`,
+                  } as React.CSSProperties
+                }
                 className="scope-slider w-24 sm:w-32"
               />
               <button
                 type="button"
                 onClick={() => setBrushRadius((r) => Math.min(60, r + 6))}
                 aria-label="Perbesar kuas"
-                className="rounded border border-[#cfc9bc] bg-white p-1 text-[#535853] hover:bg-[#f1efe8]"
+                className="scope-press rounded border border-[#cfc9bc] bg-white p-1 text-[#535853] hover:bg-[#f1efe8]"
               >
                 <Plus className="h-3 w-3" />
               </button>
+              <span
+                aria-hidden="true"
+                title={`Diameter pratinjau kuas ${brushRadius}px`}
+                className="flex h-9 w-9 items-center justify-center rounded-md border border-[#e2dfd6] bg-white"
+              >
+                <span
+                  style={{
+                    width: Math.min(36, brushRadius * 0.7),
+                    height: Math.min(36, brushRadius * 0.7),
+                  }}
+                  className="rounded-full bg-[#134e4a]/25 ring-1 ring-[#134e4a] transition-all duration-150"
+                />
+              </span>
               <span className="font-mono font-semibold tabular-nums text-[#134e4a]">
                 {brushRadius}px
               </span>

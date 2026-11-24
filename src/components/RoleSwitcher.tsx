@@ -10,7 +10,10 @@ import {
   RefreshCw,
   RotateCcw,
 } from "lucide-react";
-import { SegmentedTabs, type SegmentedTabOption } from "@/components/ui/CivicPrimitives";
+import {
+  SegmentedTabs,
+  type SegmentedTabOption,
+} from "@/components/ui/CivicPrimitives";
 import { useScopeStore } from "@/lib/scope-store";
 import type { RoleType } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -57,12 +60,8 @@ const ROLE_HREFS: Record<RoleType, string> = {
 export function RoleSwitcher() {
   const pathname = usePathname();
   const router = useRouter();
-  const { role, setRole, resetDemoData, dataSource, reports } = useScopeStore();
-
-  const pendingCount = useMemo(
-    () => reports.filter((r) => r.status === "submitted").length,
-    [reports]
-  );
+  const { role, setRole, resetDemoData, dataSource, pendingCount } =
+    useScopeStore();
 
   const activeRole: RoleType | null = pathname.startsWith("/lapor")
     ? "kepala_sekolah"
@@ -112,7 +111,7 @@ export function RoleSwitcher() {
           {/* Left: Civic Brand Identity */}
           <Link
             href="/"
-            className="flex min-w-0 items-center gap-2.5 text-[#1a1c19] transition-opacity hover:opacity-85"
+            className="scope-press flex min-w-0 items-center gap-2.5 rounded-lg py-0.5 text-[#1a1c19] transition-opacity hover:opacity-85"
           >
             <ScopeMark />
             <div className="min-w-0 leading-tight">
@@ -130,7 +129,7 @@ export function RoleSwitcher() {
             </div>
           </Link>
 
-          {/* Center: 1-Click Segmented Role Switcher (@micka_design) */}
+          {/* Center: 1-Click SlidingPillTabs Role Switcher */}
           <nav
             aria-label="Navigasi Peran Ruang Kerja"
             className="hidden items-center md:flex"
@@ -180,7 +179,7 @@ export function RoleSwitcher() {
                   ? "Muat ulang data terbaru dari server"
                   : "Kembalikan data simulasi ke kondisi awal"
               }
-              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[#e2dfd6] bg-[#faf9f5] px-2.5 py-1.5 text-xs font-medium text-[#535853] transition-colors hover:border-[#cfc9bc] hover:bg-[#f1efe8] hover:text-[#1a1c19]"
+              className="scope-press inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[#e2dfd6] bg-[#faf9f5] px-2.5 py-1.5 text-xs font-medium text-[#535853] hover:border-[#cfc9bc] hover:bg-[#f1efe8] hover:text-[#1a1c19]"
             >
               {dataSource === "api" ? (
                 <>
@@ -198,7 +197,7 @@ export function RoleSwitcher() {
           </div>
         </div>
 
-        {/* Mobile Persistent 3-Segment Role Switcher (< md, >= 40px touch targets) */}
+        {/* Mobile Persistent 3-Segment Sliding Role Switcher (< md, >= 40px touch targets) */}
         <nav
           aria-label="Navigasi Ruang Kerja Mobile"
           className="border-t border-[#efede6] py-1.5 md:hidden"

@@ -3,10 +3,12 @@
 import React, { useMemo, useState } from "react";
 import {
   ChevronDown,
-  ChevronUp,
   Clock,
+  Columns2,
   Compass,
   ExternalLink,
+  FilterX,
+  RotateCcw,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -16,28 +18,37 @@ import { PriorityExplainCard } from "@/components/PriorityExplainCard";
 import { StatusTimeline } from "@/components/StatusTimeline";
 import {
   CivicAlert,
+  CollapsibleDisclosure,
   SegmentedTabs,
+  type SegmentedTabOption,
 } from "@/components/ui/CivicPrimitives";
-import { CATEGORY_LABELS, partitionPublicReports } from "@/lib/scoring";
+import { partitionPublicReports } from "@/lib/scoring";
 import { useScopeStore } from "@/lib/scope-store";
 import type { DamageCategory } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type PublicTab = "verified" | "pending";
+type CategoryFilter = DamageCategory | "all";
+
+const CATEGORY_TABS: SegmentedTabOption<CategoryFilter>[] = [
+  { value: "all", label: "Semua Kategori", mobileLabel: "Semua" },
+  { value: "atap", label: "Atap", mobileLabel: "Atap" },
+  { value: "sanitasi", label: "Sanitasi", mobileLabel: "Sanitasi" },
+  { value: "kelistrikan", label: "Kelistrikan", mobileLabel: "Listrik" },
+];
 
 export default function PublikPage() {
-  const { reports, schools } = useScopeStore();
+  const { reports, schoolMap } = useScopeStore();
   const [activeTab, setActiveTab] = useState<PublicTab>("verified");
-  const [categoryFilter, setCategoryFilter] = useState<DamageCategory | "all">(
-    "all"
-  );
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
   const [onlyRemote3t, setOnlyRemote3t] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
-
-  const schoolMap = useMemo(
-    () => new Map(schools.map((s) => [s.id, s])),
-    [schools]
+  const [everExpandedIds, setEverExpandedIds] = useState<
+    Record<string, boolean>
+  >({});
+  const [compareModeIds, setCompareModeIds] = useState<Record<string, boolean>>(
+    {}
   );
 
   const partitioned = useMemo(
@@ -95,8 +106,29 @@ export default function PublikPage() {
     [partitioned.verified_ranked]
   );
 
+  const hasFilters =
+    categoryFilter !== "all" || onlyRemote3t || searchQuery.trim().length > 0;
+
+  const resetFilters = () => {
+    setCategoryFilter("all");
+    setOnlyRemote3t(false);
+    setSearchQuery("");
+  };
+
   const toggleExpand = (id: string) => {
-    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+    setExpandedIds((prev) => {
+      const nextOpen = !prev[id];
+      if (nextOpen) {
+        setEverExpandedIds((ev) => (ev[id] ? ev : { ...ev, [id]: true }));
+      }
+      return { ...prev, [id]: nextOpen };
+    });
+  };
+
+  const openBeforeAfterCompare = (id: string) => {
+    setEverExpandedIds((ev) => (ev[id] ? ev : { ...ev, [id]: true }));
+    setExpandedIds((prev) => ({ ...prev, [id]: true }));
+    setCompareModeIds((prev) => ({ ...prev, [id]: true }));
   };
 
   const activeList =
@@ -107,7 +139,7 @@ export default function PublikPage() {
       {/* Editorial Public Header */}
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[#e2dfd6] pb-5">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-[0.08em] text-[#134e4a]">
+          <div className="text-xs font-semibold text-[#134e4a]">
             Papan Transparansi &amp; Audit Sosial
           </div>
           <h1 className="mt-1.5 text-2xl font-bold tracking-[-0.02em] text-[#1a1c19] sm:text-3xl">
@@ -134,7 +166,7 @@ export default function PublikPage() {
         </div>
       </header>
 
-      {/* Strict Two-Segment Public Partition (@micka_design Segmented Tabs) */}
+      {/* Strict Two-Segment Public Partition via SlidingPillTabs */}
       <div className="space-y-3.5">
         <SegmentedTabs<PublicTab>
           ariaLabel="Pemisahan laporan terverifikasi dan laporan menunggu verifikasi"
@@ -163,44 +195,25 @@ export default function PublikPage() {
           ]}
         />
 
-        {/* Category + 3T + Search Filter Bar */}
+        {/* Category SlidingPillTabs + 3T Toggle + Search Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#e2dfd6] bg-white p-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setCategoryFilter("all")}
-              className={cn(
-                "min-h-8 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-                categoryFilter === "all"
-                  ? "bg-[#1a1c19] font-semibold text-white"
-                  : "border border-[#e2dfd6] bg-[#faf9f5] text-[#535853] hover:bg-[#f1efe8]"
-              )}
-            >
-              Semua Kategori
-            </button>
-            {(Object.keys(CATEGORY_LABELS) as DamageCategory[]).map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setCategoryFilter(cat)}
-                className={cn(
-                  "min-h-8 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-                  categoryFilter === cat
-                    ? "bg-[#1a1c19] font-semibold text-white"
-                    : "border border-[#e2dfd6] bg-[#faf9f5] text-[#535853] hover:bg-[#f1efe8]"
-                )}
-              >
-                {CATEGORY_LABELS[cat]}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <SegmentedTabs<CategoryFilter>
+              ariaLabel="Filter kategori kerusakan publik"
+              size="compact"
+              options={CATEGORY_TABS}
+              value={categoryFilter}
+              onChange={setCategoryFilter}
+            />
 
             <button
               type="button"
+              aria-pressed={onlyRemote3t}
               onClick={() => setOnlyRemote3t((v) => !v)}
               className={cn(
-                "inline-flex min-h-8 items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
+                "scope-press inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium",
                 onlyRemote3t
-                  ? "bg-[#3b428a] font-semibold text-white"
+                  ? "bg-[#3b428a] font-semibold text-white shadow-xs"
                   : "border border-[#cfd3ee] bg-[#f2f3fb] text-[#3b428a] hover:bg-[#e5e7f8]"
               )}
             >
@@ -210,19 +223,19 @@ export default function PublikPage() {
           </div>
 
           <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute top-2.5 left-2.5 h-3.5 w-3.5 text-[#737873]" />
+            <Search className="pointer-events-none absolute top-3 left-2.5 h-3.5 w-3.5 text-[#737873]" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari nama SD atau kecamatan..."
-              className="min-h-8 w-full rounded-lg border border-[#cfc9bc] bg-[#faf9f5] py-1.5 pr-3 pl-8 text-xs text-[#1a1c19] placeholder:text-[#8b8f8b] focus:border-[#134e4a] focus:bg-white"
+              className="min-h-10 w-full rounded-lg border border-[#cfc9bc] bg-[#faf9f5] py-1.5 pr-3 pl-8 text-xs text-[#1a1c19] placeholder:text-[#8b8f8b] focus:border-[#134e4a] focus:bg-white"
             />
           </div>
         </div>
       </div>
 
-      {/* Transparency Alert Exclusively on Pending Tab (@coss.com Alert) */}
+      {/* Transparency Alert Exclusively on Pending Tab */}
       {activeTab === "pending" && (
         <CivicAlert
           variant="warning"
@@ -235,16 +248,40 @@ export default function PublikPage() {
         </CivicAlert>
       )}
 
-      {/* Public Report Cards + Collapsible Incident Timeline & Photo Proof (@cnippet-dev) */}
+      {/* Public Report Cards + Smooth CollapsibleDisclosure Timeline & Before/After Proof */}
       <div className="space-y-4">
         {activeList.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-[#cfc9bc] bg-white p-10 text-center text-sm text-[#646964]">
-            Belum ada laporan yang cocok dengan filter pada tab ini.
+          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#cfc9bc] bg-white px-6 py-12 text-center">
+            <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#e2dfd6] bg-[#faf9f5] text-[#646964]">
+              <FilterX className="h-5 w-5" />
+            </span>
+            <h3 className="mt-3.5 text-sm font-bold text-[#1a1c19]">
+              Belum ada laporan yang cocok pada tab ini
+            </h3>
+            <p className="mt-1 max-w-sm text-xs leading-relaxed text-[#646964]">
+              Coba ubah kategori, matikan filter wilayah 3T, atau kosongkan
+              pencarian untuk melihat seluruh laporan terbuka.
+            </p>
+            {hasFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="scope-press mt-4 inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#134e4a] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0e3b38]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Atur Ulang Filter
+              </button>
+            )}
           </div>
         ) : (
           activeList.map((report, idx) => {
             const school = schoolMap.get(report.school_id);
             const isExpanded = Boolean(expandedIds[report.id]);
+            const shouldRenderDrawerBody = Boolean(everExpandedIds[report.id]);
+            const hasBeforeAfterProof =
+              report.status === "completed" &&
+              report.completion_photos_json.length > 0 &&
+              report.photos_json.length > 0;
             const officialRank =
               activeTab === "verified"
                 ? (officialRankById.get(report.id) ?? idx + 1)
@@ -290,53 +327,70 @@ export default function PublikPage() {
                         )}
                       </div>
 
-                      <button
-                        type="button"
-                        aria-expanded={isExpanded}
-                        onClick={() => toggleExpand(report.id)}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#cfc9bc] bg-white px-3 py-1.5 text-xs font-semibold text-[#1a1c19] transition-colors hover:bg-[#f1efe8]"
-                      >
-                        {isExpanded ? (
-                          <>
-                            Tutup Foto &amp; Linimasa
-                            <ChevronUp className="h-3.5 w-3.5" />
-                          </>
-                        ) : (
-                          <>
-                            Lihat Foto &amp; 5 Tahap Perbaikan
-                            <ChevronDown className="h-3.5 w-3.5" />
-                          </>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {hasBeforeAfterProof && (
+                          <button
+                            type="button"
+                            onClick={() => openBeforeAfterCompare(report.id)}
+                            className="scope-press inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#1b603b] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#144a2d]"
+                          >
+                            <Columns2 className="h-3.5 w-3.5" />
+                            Bandingkan Sebelum &amp; Sesudah
+                          </button>
                         )}
-                      </button>
+
+                        <button
+                          type="button"
+                          aria-expanded={isExpanded}
+                          onClick={() => toggleExpand(report.id)}
+                          className="scope-press inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#cfc9bc] bg-white px-3 py-1.5 text-xs font-semibold text-[#1a1c19] hover:bg-[#f1efe8]"
+                        >
+                          <span>
+                            {isExpanded
+                              ? "Tutup Foto & Linimasa"
+                              : "Lihat Foto & 5 Tahap Perbaikan"}
+                          </span>
+                          <ChevronDown
+                            className={cn(
+                              "h-3.5 w-3.5 transition-transform duration-200",
+                              isExpanded && "rotate-180"
+                            )}
+                          />
+                        </button>
+                      </div>
                     </div>
                   }
                 />
 
-                {isExpanded && (
-                  <div className="scope-dialog-panel space-y-5 rounded-xl border border-[#e2dfd6] bg-white p-4 sm:p-5">
-                    <div>
-                      <h4 className="mb-3 text-xs font-semibold uppercase tracking-[0.06em] text-[#646964]">
-                        Galeri Bukti Terbuka &amp; Penandaan Titik Kerusakan
-                      </h4>
-                      <DamageOverlayImage
-                        photos={report.photos_json}
-                        detections={report.ai_detections_json}
-                        completionPhotos={report.completion_photos_json}
-                      />
-                    </div>
+                {/* Smooth CSS Grid Disclosure (0fr -> 1fr) */}
+                <CollapsibleDisclosure open={isExpanded}>
+                  {shouldRenderDrawerBody && (
+                    <div className="space-y-5 rounded-xl border border-[#e2dfd6] bg-white p-4 sm:p-5">
+                      <div>
+                        <h4 className="mb-3 text-xs font-semibold text-[#535853]">
+                          Galeri Bukti Terbuka &amp; Penandaan Titik Kerusakan
+                        </h4>
+                        <DamageOverlayImage
+                          photos={report.photos_json}
+                          detections={report.ai_detections_json}
+                          completionPhotos={report.completion_photos_json}
+                          defaultCompareMode={Boolean(compareModeIds[report.id])}
+                        />
+                      </div>
 
-                    <div className="border-t border-[#efede6] pt-4">
-                      <h4 className="mb-3 text-xs font-semibold uppercase tracking-[0.06em] text-[#646964]">
-                        Jejak Audit 5 Tahap Perbaikan
-                      </h4>
-                      <StatusTimeline
-                        currentStatus={report.status}
-                        history={report.status_history}
-                        completionPhotos={report.completion_photos_json}
-                      />
+                      <div className="border-t border-[#efede6] pt-4">
+                        <h4 className="mb-3 text-xs font-semibold text-[#535853]">
+                          Jejak Audit 5 Tahap Perbaikan
+                        </h4>
+                        <StatusTimeline
+                          currentStatus={report.status}
+                          history={report.status_history}
+                          completionPhotos={report.completion_photos_json}
+                        />
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
+                </CollapsibleDisclosure>
               </div>
             );
           })

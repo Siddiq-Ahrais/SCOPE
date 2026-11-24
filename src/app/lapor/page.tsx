@@ -11,28 +11,25 @@ import {
   ReportForm,
   type ReportFormProgress,
 } from "@/components/ReportForm";
-import { StatusBadge } from "@/components/ui/CivicPrimitives";
+import {
+  SpringNumber,
+  StatusBadge,
+} from "@/components/ui/CivicPrimitives";
 import { CATEGORY_LABELS } from "@/lib/scoring";
 import { useScopeStore } from "@/lib/scope-store";
-import { cn, formatDateTimeId, formatScoreId } from "@/lib/utils";
+import { cn, formatDateTimeId } from "@/lib/utils";
 
 type StepState = "complete" | "current" | "upcoming" | "error";
 
 interface StepItem {
   num: string;
   anchor: string;
-  title: string;
   shortLabel: string;
-  description: string;
   state: StepState;
 }
 
 export default function LaporPage() {
-  const { reports, schools } = useScopeStore();
-  const schoolMap = useMemo(
-    () => new Map(schools.map((s) => [s.id, s])),
-    [schools]
-  );
+  const { reports, schoolMap } = useScopeStore();
 
   const [progress, setProgress] = useState<ReportFormProgress>({
     step1SchoolReady: true,
@@ -67,37 +64,25 @@ export default function LaporPage() {
       {
         num: "01",
         anchor: "#step-sekolah",
-        title: "Identitas SD Negeri",
         shortLabel: "01 Identitas SD",
-        description:
-          "Pilih sekolah resmi dari direktori NPSN. Jumlah siswa total dikunci agar adil.",
         state: resolveState(s1Done, true),
       },
       {
         num: "02",
         anchor: "#step-detail",
-        title: "Detail & Dampak Siswa",
         shortLabel: "02 Detail & Dampak",
-        description:
-          "Isi jumlah siswa yang memakai ruang rusak saja beserta uraian minimal 15 karakter.",
         state: resolveState(s2Done, s1Done),
       },
       {
         num: "03",
         anchor: "#step-foto",
-        title: "Foto Bukti & Sensor Wajah",
         shortLabel: "03 Foto & Privasi",
-        description:
-          "Unggah Foto #1 tampak depan + detail kerusakan, lalu samarkan wajah siswa bila ada.",
         state: resolveState(s3Done, s1Done && s2Done, s3Error),
       },
       {
         num: "04",
         anchor: "#step-lokasi",
-        title: "Titik Lokasi & Konfirmasi",
         shortLabel: "04 Lokasi & Kirim",
-        description:
-          "Rekam GPS (laporan dari luar 500 m saat mencari sinyal desa tetap diterima).",
         state: resolveState(s4Done, s1Done && s2Done && s3Done),
       },
     ];
@@ -107,7 +92,7 @@ export default function LaporPage() {
     <div className="space-y-6">
       {/* Page Header */}
       <header className="border-b border-[#e2dfd6] pb-5">
-        <div className="text-xs font-semibold uppercase tracking-[0.08em] text-[#134e4a]">
+        <div className="text-xs font-semibold text-[#134e4a]">
           Portal Kepala Sekolah · 3T &amp; Reguler
         </div>
         <h1 className="mt-1.5 text-2xl font-bold tracking-[-0.02em] text-[#1a1c19] sm:text-3xl">
@@ -120,7 +105,7 @@ export default function LaporPage() {
         </p>
       </header>
 
-      {/* Top Horizontal 4-Segment Progress Bar Stepper (@sean0205 c-stepper-11) */}
+      {/* Single Unified Top Horizontal 4-Segment Progress Bar Stepper */}
       <nav
         aria-label="Tahapan Pengisian Laporan"
         className="rounded-xl border border-[#e2dfd6] bg-white p-3.5 sm:p-4"
@@ -135,7 +120,7 @@ export default function LaporPage() {
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#e2dfd6]">
                   <div
                     className={cn(
-                      "h-full rounded-full transition-all duration-200",
+                      "h-full rounded-full transition-all duration-240 ease-[cubic-bezier(0.22,1,0.36,1)]",
                       step.state === "complete"
                         ? "w-full bg-[#134e4a]"
                         : step.state === "current"
@@ -174,78 +159,54 @@ export default function LaporPage() {
         </ol>
       </nav>
 
-      {/* Main 2-Column Layout: Sectioned Form + Sticky Vertical Guide & Recent Feed */}
+      {/* Main 2-Column Layout: Sectioned Form + Compact 3T Safeguards & Recent Feed */}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
         <ReportForm onProgressChange={setProgress} />
 
         <aside className="space-y-4 lg:sticky lg:top-20">
-          {/* Live Vertical Steps with Descriptions (@adit-firdaus) */}
+          {/* Compact 3T Protection & Equity Checklist (No redundant 4-step duplication) */}
           <section className="rounded-xl border border-[#e2dfd6] bg-white p-4 sm:p-5">
-            <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.06em] text-[#134e4a]">
-              <ShieldCheck className="h-4 w-4" />
-              Panduan Pelaporan Lapangan
+            <h2 className="flex items-center gap-2 text-xs font-semibold text-[#134e4a]">
+              <ShieldCheck className="h-4 w-4 shrink-0" />
+              Aturan Perlindungan &amp; Keadilan 3T
             </h2>
 
-            <ol className="mt-4 space-y-0">
-              {steps.map((step, idx) => {
-                const isLast = idx === steps.length - 1;
-                return (
-                  <li key={step.num} className="relative flex gap-3">
-                    <div className="flex flex-col items-center">
-                      <span
-                        className={cn(
-                          "flex h-6 w-6 shrink-0 items-center justify-center rounded-full border font-mono text-[11px] font-bold tabular-nums",
-                          step.state === "complete"
-                            ? "border-[#1b603b] bg-[#1b603b] text-white"
-                            : step.state === "error"
-                              ? "border-[#9f1d22] bg-[#9f1d22] text-white"
-                              : step.state === "current"
-                                ? "border-[#134e4a] bg-[#eaf4f2] text-[#134e4a] ring-4 ring-[#eaf4f2]/70"
-                                : "border-[#cfc9bc] bg-white text-[#737873]"
-                        )}
-                      >
-                        {step.state === "complete" ? (
-                          <Check className="h-3.5 w-3.5" />
-                        ) : step.state === "error" ? (
-                          "!"
-                        ) : (
-                          idx + 1
-                        )}
-                      </span>
-                      {!isLast && (
-                        <span
-                          aria-hidden="true"
-                          className={cn(
-                            "my-1 w-[2px] flex-1",
-                            step.state === "complete"
-                              ? "bg-[#1b603b]"
-                              : "bg-[#e2dfd6]"
-                          )}
-                        />
-                      )}
-                    </div>
-
-                    <div className={cn("pb-3.5", isLast && "pb-0")}>
-                      <a
-                        href={step.anchor}
-                        className="text-xs font-semibold text-[#1a1c19] hover:text-[#134e4a]"
-                      >
-                        {step.title}
-                      </a>
-                      <p className="mt-0.5 text-[11px] leading-relaxed text-[#646964]">
-                        {step.description}
-                      </p>
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
+            <ul className="mt-3.5 divide-y divide-[#efede6] text-xs">
+              <li className="pb-3">
+                <div className="font-semibold text-[#1a1c19]">
+                  Anti-Bias Rombel
+                </div>
+                <p className="mt-0.5 leading-relaxed text-[#646964]">
+                  Isi jumlah siswa yang memakai ruang rusak saja. Total siswa
+                  dikunci Dinas dan bobot fisik + keselamatan ≥ 60%.
+                </p>
+              </li>
+              <li className="py-3">
+                <div className="font-semibold text-[#1a1c19]">
+                  3 Lapis Privasi Wajah
+                </div>
+                <p className="mt-0.5 leading-relaxed text-[#646964]">
+                  Kuas sensor lokal di perangkat, verifikasi deteksi wajah di
+                  server (HTTP 422), serta lembar konfirmasi akhir Lapis 3.
+                </p>
+              </li>
+              <li className="pt-3">
+                <div className="font-semibold text-[#1a1c19]">
+                  Toleransi Sinyal &gt; 500 m
+                </div>
+                <p className="mt-0.5 leading-relaxed text-[#646964]">
+                  Laporan yang dikirim dari balai desa atau jalan raya saat
+                  mencari sinyal tetap diterima dengan penanda konfirmasi
+                  Korwil.
+                </p>
+              </li>
+            </ul>
           </section>
 
-          {/* Recent Reports Feed */}
+          {/* Recent Reports Feed with StatusBadge variant="dot" and SpringNumber */}
           <section className="overflow-hidden rounded-xl border border-[#e2dfd6] bg-white">
             <div className="flex items-center justify-between border-b border-[#efede6] bg-[#faf9f5] px-4 py-3">
-              <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-[#535853]">
+              <h2 className="flex items-center gap-1.5 text-xs font-semibold text-[#535853]">
                 <Clock className="h-3.5 w-3.5 text-[#737873]" />
                 Laporan Terbaru
               </h2>
@@ -265,7 +226,8 @@ export default function LaporPage() {
                       </span>
                       <StatusBadge
                         status={r.status}
-                        className="shrink-0 text-[10px]"
+                        variant="dot"
+                        className="shrink-0 text-[11px]"
                       />
                     </div>
                     <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-[#646964]">
@@ -279,8 +241,8 @@ export default function LaporPage() {
                       <span className="font-mono tabular-nums">
                         {formatDateTimeId(r.created_at)}
                       </span>
-                      <span className="font-mono font-semibold tabular-nums text-[#1a1c19]">
-                        Skor {formatScoreId(r.priority_score)}
+                      <span className="font-mono font-semibold text-[#1a1c19]">
+                        Skor <SpringNumber value={r.priority_score} decimals={2} />
                       </span>
                     </div>
                   </div>

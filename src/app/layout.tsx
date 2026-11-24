@@ -23,7 +23,7 @@ export default function RootLayout({
           <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-7 sm:px-6 sm:py-9">
             {children}
           </main>
-          <footer className="mt-14 border-t border-[#e2dfd6] bg-[#faf9f5] py-7 text-xs text-[#646964]">
+          <footer className="mt-14 border-t border-[#e2dfd6]/80 bg-[#faf9f5] py-7 text-xs text-[#646964]">
             <div className="mx-auto flex max-w-6xl flex-col gap-5 px-4 sm:px-6 md:flex-row md:items-center md:justify-between">
               <div className="max-w-2xl space-y-1">
                 <p className="font-semibold text-[#1a1c19]">
@@ -46,25 +46,25 @@ export default function RootLayout({
               >
                 <Link
                   href="/"
-                  className="transition-colors hover:text-[#134e4a]"
+                  className="scope-press rounded px-1 py-0.5 transition-colors duration-150 hover:text-[#134e4a]"
                 >
                   Beranda
                 </Link>
                 <Link
                   href="/lapor"
-                  className="transition-colors hover:text-[#134e4a]"
+                  className="scope-press rounded px-1 py-0.5 transition-colors duration-150 hover:text-[#134e4a]"
                 >
                   Lapor Sekolah
                 </Link>
                 <Link
                   href="/dinas"
-                  className="transition-colors hover:text-[#134e4a]"
+                  className="scope-press rounded px-1 py-0.5 transition-colors duration-150 hover:text-[#134e4a]"
                 >
                   Dasbor Dinas
                 </Link>
                 <Link
                   href="/publik"
-                  className="transition-colors hover:text-[#134e4a]"
+                  className="scope-press rounded px-1 py-0.5 transition-colors duration-150 hover:text-[#134e4a]"
                 >
                   Papan Publik
                 </Link>
