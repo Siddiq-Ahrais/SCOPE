@@ -3,17 +3,42 @@
 :root {
   --scope-canvas: #f6f5f0;
   --scope-surface: #ffffff;
-  --scope-surface-subtle: #f1efe8;
   --scope-surface-warm: #faf9f5;
+  --scope-surface-subtle: #f1efe8;
   --scope-border: #e2dfd6;
   --scope-border-strong: #cfc9bc;
+  --scope-border-subtle: #efede6;
   --scope-ink: #1a1c19;
   --scope-ink-secondary: #535853;
-  --scope-ink-muted: #737873;
+  --scope-ink-muted: #646964;
+  --scope-ink-subtle: #737873;
+
   --scope-accent: #134e4a;
   --scope-accent-hover: #0e3b38;
   --scope-accent-soft: #eaf4f2;
   --scope-accent-border: #b6d8d2;
+
+  --scope-crimson: #9f1d22;
+  --scope-crimson-rail: #b42318;
+  --scope-crimson-soft: #fdf2f2;
+  --scope-crimson-tint: #fdfaf9;
+  --scope-crimson-border: #efcaca;
+
+  --scope-indigo: #3b428a;
+  --scope-indigo-soft: #f2f3fb;
+  --scope-indigo-border: #cfd3ee;
+
+  --scope-amber: #8f510d;
+  --scope-amber-soft: #fef8ec;
+  --scope-amber-border: #eed39d;
+
+  --scope-emerald: #1b603b;
+  --scope-emerald-soft: #edf7f1;
+  --scope-emerald-border: #b8dfc6;
+
+  --scope-blue: #1d4d7c;
+  --scope-blue-soft: #eef4fa;
+  --scope-blue-border: #bfd5ea;
 }
 
 @layer base {
@@ -35,6 +60,7 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+    overflow-x: hidden;
   }
 
   code,
@@ -66,38 +92,79 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom subtle range slider styling */
+/* Precision civic range slider */
 input[type="range"].scope-slider {
   -webkit-appearance: none;
   appearance: none;
   height: 6px;
   border-radius: 999px;
-  background: #e2dfd6;
+  background: var(--scope-border);
   cursor: pointer;
 }
 
 input[type="range"].scope-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   border-radius: 999px;
-  background: #134e4a;
+  background: var(--scope-accent);
   border: 2px solid #ffffff;
-  box-shadow: 0 1px 3px rgba(26, 28, 25, 0.25);
+  box-shadow: 0 1px 3px rgba(26, 28, 25, 0.28);
   transition: transform 0.12s ease, background-color 0.12s ease;
 }
 
 input[type="range"].scope-slider::-webkit-slider-thumb:hover {
-  background: #0e3b38;
+  background: var(--scope-accent-hover);
   transform: scale(1.08);
 }
 
 input[type="range"].scope-slider::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   border-radius: 999px;
-  background: #134e4a;
+  background: var(--scope-accent);
   border: 2px solid #ffffff;
-  box-shadow: 0 1px 3px rgba(26, 28, 25, 0.25);
+  box-shadow: 0 1px 3px rgba(26, 28, 25, 0.28);
+}
+
+@keyframes scopeDialogEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes scopeSheetEnter {
+  from {
+    opacity: 0.7;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.scope-dialog-panel {
+  animation: scopeDialogEnter 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.scope-sheet-panel {
+  animation: scopeSheetEnter 170ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .scope-dialog-panel,
+  .scope-sheet-panel {
+    animation: none;
+  }
 }

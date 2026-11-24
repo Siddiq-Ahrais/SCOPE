@@ -2,26 +2,41 @@
 
 import React, { useMemo, useState } from "react";
 import {
-  CheckCircle2,
+  AlertTriangle,
+  Building2,
+  ClipboardList,
   Compass,
+  LayoutGrid,
+  LayoutList,
+  MapPin,
   RotateCcw,
   Save,
+  Scale,
+  Search,
+  ShieldAlert,
+  UserCheck,
 } from "lucide-react";
 import { KpiCards } from "@/components/KpiCards";
 import { PriorityExplainCard } from "@/components/PriorityExplainCard";
 import { VerificationDrawer } from "@/components/VerificationDrawer";
 import { WeightConfigPanel } from "@/components/WeightConfigPanel";
 import {
+  BookmarkTabs,
+  CivicAlert,
+  StatusBadge,
+} from "@/components/ui/CivicPrimitives";
+import { formatDistance } from "@/lib/geo";
+import {
   CATEGORY_LABELS,
   STATUS_LABELS,
-  computeKpiSummary,
   sortInternalTriageReports,
 } from "@/lib/scoring";
 import { useScopeStore } from "@/lib/scope-store";
 import type { DamageCategory, ReportStatus, School } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, formatScoreId } from "@/lib/utils";
 
 type DinasTab = "antrean" | "bobot" | "sekolah";
+type TriageViewMode = "table" | "cards";
 type SpecialFilter =
   | "all"
   | "fast_track"
@@ -29,18 +44,12 @@ type SpecialFilter =
   | "outside_500m"
   | "remote_3t";
 
-const SPECIAL_CHIPS: { id: SpecialFilter; label: string }[] = [
-  { id: "all", label: "Semua Laporan" },
-  { id: "fast_track", label: "Darurat / Dugaan" },
-  { id: "remote_3t", label: "Wilayah 3T" },
-  { id: "manual_review", label: "Perlu Telaah Manual" },
-  { id: "outside_500m", label: "Luar Radius 500 m" },
-];
-
 export default function DinasPage() {
-  const { reports, schools, updateSchool } = useScopeStore();
+  const { reports, schools, kpi, updateSchool } = useScopeStore();
   const [activeTab, setActiveTab] = useState<DinasTab>("antrean");
+  const [viewMode, setViewMode] = useState<TriageViewMode>("table");
 
+  const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<DamageCategory | "all">(
     "all"
   );
@@ -49,28 +58,86 @@ export default function DinasPage() {
 
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
 
-  // State edit sekolah khusus Admin Dinas (FR-01)
+  // Admin Dinas school directory state (FR-01)
+  const [schoolSearch, setSchoolSearch] = useState("");
   const [editingSchool, setEditingSchool] = useState<School | null>(null);
   const [editStudentCount, setEditStudentCount] = useState<number>(100);
   const [editLat, setEditLat] = useState<number>(0);
   const [editLng, setEditLng] = useState<number>(0);
   const [edit3t, setEdit3t] = useState<boolean>(false);
-  const [schoolFeedback, setSchoolFeedback] = useState<string | null>(null);
+  const [schoolFeedback, setSchoolFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
 
   const schoolMap = useMemo(
     () => new Map(schools.map((s) => [s.id, s])),
     [schools]
   );
 
-  const kpi = useMemo(
-    () => computeKpiSummary(reports, schools),
-    [reports, schools]
-  );
+  // Live faceted filter counts
+  const chipCounts = useMemo(() => {
+    let fastTrack = 0;
+    let remote3t = 0;
+    let manualReview = 0;
+    let outside500m = 0;
+
+    for (const r of reports) {
+      const sch = schoolMap.get(r.school_id);
+      if (
+        r.is_safety_fast_track ||
+        (r.status === "submitted" && r.ai_recommended_b === 5)
+      ) {
+        fastTrack += 1;
+      }
+      if (sch?.is_remote_3t) remote3t += 1;
+      if (r.ai_needs_manual_review) manualReview += 1;
+      if (r.needs_field_verification) outside500m += 1;
+    }
+
+    return {
+      all: reports.length,
+      fast_track: fastTrack,
+      remote_3t: remote3t,
+      manual_review: manualReview,
+      outside_500m: outside500m,
+    };
+  }, [reports, schoolMap]);
+
+  const specialChips: { id: SpecialFilter; label: string; count: number }[] = [
+    { id: "all", label: "Semua Laporan", count: chipCounts.all },
+    {
+      id: "fast_track",
+      label: "Darurat / Dugaan",
+      count: chipCounts.fast_track,
+    },
+    { id: "remote_3t", label: "Wilayah 3T", count: chipCounts.remote_3t },
+    {
+      id: "manual_review",
+      label: "Perlu Telaah Manual",
+      count: chipCounts.manual_review,
+    },
+    {
+      id: "outside_500m",
+      label: "Luar Radius 500 m",
+      count: chipCounts.outside_500m,
+    },
+  ];
 
   const sortedQueue = useMemo(() => {
     const ordered = sortInternalTriageReports(reports);
+    const q = searchQuery.trim().toLowerCase();
+
     return ordered.filter((r) => {
       const sch = schoolMap.get(r.school_id);
+      if (q) {
+        const matchesQuery =
+          r.report_code.toLowerCase().includes(q) ||
+          (sch?.name.toLowerCase().includes(q) ?? false) ||
+          (sch?.npsn.includes(q) ?? false) ||
+          (sch?.district.toLowerCase().includes(q) ?? false);
+        if (!matchesQuery) return false;
+      }
       if (categoryFilter !== "all" && r.category !== categoryFilter) {
         return false;
       }
@@ -94,9 +161,28 @@ export default function DinasPage() {
       }
       return true;
     });
-  }, [reports, schoolMap, categoryFilter, statusFilter, specialFilter]);
+  }, [
+    reports,
+    schoolMap,
+    searchQuery,
+    categoryFilter,
+    statusFilter,
+    specialFilter,
+  ]);
+
+  const filteredDirectorySchools = useMemo(() => {
+    const q = schoolSearch.trim().toLowerCase();
+    if (!q) return schools;
+    return schools.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        s.npsn.includes(q) ||
+        s.district.toLowerCase().includes(q)
+    );
+  }, [schools, schoolSearch]);
 
   const hasActiveFilters =
+    searchQuery.trim().length > 0 ||
     categoryFilter !== "all" ||
     statusFilter !== "all" ||
     specialFilter !== "all";
@@ -123,18 +209,64 @@ export default function DinasPage() {
       is_remote_3t: edit3t,
     });
     if (res.ok) {
-      setSchoolFeedback(
-        `Profil ${editingSchool.name} berhasil diperbarui (${editStudentCount} siswa).`
-      );
+      setSchoolFeedback({
+        ok: true,
+        message: `Profil ${editingSchool.name} berhasil diperbarui (${editStudentCount} siswa terdaftar).`,
+      });
       setEditingSchool(null);
     } else {
-      setSchoolFeedback(res.error);
+      setSchoolFeedback({ ok: false, message: res.error });
     }
   };
 
+  const renderCardList = (className?: string) => (
+    <div className={cn("space-y-3.5", className)}>
+      {sortedQueue.map((report) => {
+        const school = schoolMap.get(report.school_id);
+        return (
+          <PriorityExplainCard
+            key={report.id}
+            report={report}
+            school={school}
+            rank={null}
+            footer={
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-[#646964]">
+                  <strong className="font-mono tabular-nums text-[#1a1c19]">
+                    {report.photos_json.length} foto
+                  </strong>{" "}
+                  ·{" "}
+                  {report.status === "submitted"
+                    ? "Menunggu penetapan nilai akhir K & B oleh petugas"
+                    : report.verification_tier === "korwil_3t"
+                      ? "Diverifikasi melalui jalur Korwil 3T"
+                      : "Diverifikasi petugas Dinas Kabupaten"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedReportId(report.id)}
+                  className={cn(
+                    "min-h-9 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors",
+                    report.status === "submitted"
+                      ? "bg-[#134e4a] text-white hover:bg-[#0e3b38]"
+                      : "border border-[#cfc9bc] bg-white text-[#1a1c19] hover:bg-[#f1efe8]"
+                  )}
+                >
+                  {report.status === "submitted"
+                    ? "Tinjau & Verifikasi"
+                    : "Kelola Progres"}
+                </button>
+              </div>
+            }
+          />
+        );
+      })}
+    </div>
+  );
+
   return (
     <div className="space-y-6">
-      {/* Page Header */}
+      {/* Editorial Header */}
       <header className="border-b border-[#e2dfd6] pb-5">
         <div className="text-xs font-semibold uppercase tracking-[0.08em] text-[#134e4a]">
           Dinas Pendidikan &amp; Korwil 3T
@@ -143,79 +275,95 @@ export default function DinasPage() {
           Dasbor Verifikasi &amp; Pengaturan Prioritas
         </h1>
         <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[#535853]">
-          Periksa bukti foto sekolah, tetapkan nilai akhir kerusakan dan
-          keselamatan, atur bobot prioritas, serta perbarui data referensi
-          sekolah.
+          Periksa bukti foto sekolah tanpa bias estimasi awal, tetapkan nilai
+          akhir kerusakan dan keselamatan, atur bobot prioritas dengan batas
+          kewajaran, serta kelola referensi jumlah siswa sekolah.
         </p>
       </header>
 
       <KpiCards kpi={kpi} />
 
-      {/* Underline Sub-navigation Tabs */}
-      <div className="flex flex-wrap gap-6 border-b border-[#e2dfd6]">
-        {[
+      {/* Bookmark-Style Dossier Tabs (@k3menn) */}
+      <BookmarkTabs
+        ariaLabel="Sub-ruang kerja Dinas Pendidikan"
+        value={activeTab}
+        onChange={setActiveTab}
+        options={[
           {
-            id: "antrean" as const,
-            label: `Antrean Verifikasi (${reports.length})`,
+            value: "antrean",
+            label: "Antrean Verifikasi",
+            count: reports.length,
+            icon: <ClipboardList className="h-3.5 w-3.5" />,
           },
           {
-            id: "bobot" as const,
+            value: "bobot",
             label: "Bobot Prioritas & Riwayat",
+            icon: <Scale className="h-3.5 w-3.5" />,
           },
           {
-            id: "sekolah" as const,
-            label: `Direktori Sekolah (${schools.length})`,
+            value: "sekolah",
+            label: "Direktori Sekolah",
+            count: schools.length,
+            icon: <Building2 className="h-3.5 w-3.5" />,
           },
-        ].map((tab) => {
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={cn(
-                "-mb-px border-b-2 pb-3 text-sm font-medium transition-colors",
-                isActive
-                  ? "border-[#134e4a] font-semibold text-[#134e4a]"
-                  : "border-transparent text-[#646964] hover:text-[#1a1c19]"
-              )}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+        ]}
+      />
 
+      {/* Tab 1: Triage Queue */}
       {activeTab === "antrean" && (
         <div className="space-y-4">
-          {/* Clean Filter Toolbar */}
+          {/* Faceted Filter Toolbar (@felipemenezes098 + @sean0205) */}
           <div className="space-y-3 rounded-xl border border-[#e2dfd6] bg-white p-3.5 sm:p-4">
             <div className="flex flex-wrap items-center gap-1.5">
-              {SPECIAL_CHIPS.map((chip) => (
-                <button
-                  key={chip.id}
-                  type="button"
-                  onClick={() => setSpecialFilter(chip.id)}
-                  className={cn(
-                    "rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
-                    specialFilter === chip.id
-                      ? "bg-[#134e4a] font-semibold text-white"
-                      : "bg-[#f1efe8] text-[#535853] hover:bg-[#e7e4dc] hover:text-[#1a1c19]"
-                  )}
-                >
-                  {chip.label}
-                </button>
-              ))}
+              {specialChips.map((chip) => {
+                const isSelected = specialFilter === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => setSpecialFilter(chip.id)}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors",
+                      isSelected
+                        ? "bg-[#134e4a] font-semibold text-white"
+                        : "bg-[#f1efe8] text-[#535853] hover:bg-[#e7e4dc] hover:text-[#1a1c19]"
+                    )}
+                  >
+                    <span>{chip.label}</span>
+                    <span
+                      className={cn(
+                        "rounded px-1.5 py-0.2 font-mono text-[10px] font-bold tabular-nums",
+                        isSelected
+                          ? "bg-white/20 text-white"
+                          : "bg-white/80 text-[#535853]"
+                      )}
+                    >
+                      {chip.count}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
 
             <div className="flex flex-wrap items-center gap-2 border-t border-[#efede6] pt-3 text-xs">
+              <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
+                <Search className="pointer-events-none absolute top-2.5 left-2.5 h-3.5 w-3.5 text-[#737873]" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Cari sekolah, kode laporan, NPSN..."
+                  className="min-h-9 w-full rounded-lg border border-[#cfc9bc] bg-[#faf9f5] py-1.5 pr-3 pl-8 text-xs text-[#1a1c19] placeholder:text-[#8b8f8b] focus:border-[#134e4a] focus:bg-white"
+                />
+              </div>
+
               <select
                 aria-label="Filter kategori kerusakan"
                 value={categoryFilter}
                 onChange={(e) =>
                   setCategoryFilter(e.target.value as DamageCategory | "all")
                 }
-                className="rounded-lg border border-[#cfc9bc] bg-[#faf9f5] px-3 py-1.5 font-medium text-[#1a1c19]"
+                className="min-h-9 rounded-lg border border-[#cfc9bc] bg-[#faf9f5] px-3 py-1.5 font-medium text-[#1a1c19]"
               >
                 <option value="all">Semua Kategori</option>
                 {(Object.keys(CATEGORY_LABELS) as DamageCategory[]).map(
@@ -233,7 +381,7 @@ export default function DinasPage() {
                 onChange={(e) =>
                   setStatusFilter(e.target.value as ReportStatus | "all")
                 }
-                className="rounded-lg border border-[#cfc9bc] bg-[#faf9f5] px-3 py-1.5 font-medium text-[#1a1c19]"
+                className="min-h-9 rounded-lg border border-[#cfc9bc] bg-[#faf9f5] px-3 py-1.5 font-medium text-[#1a1c19]"
               >
                 <option value="all">Semua Status</option>
                 {(Object.keys(STATUS_LABELS) as ReportStatus[]).map((st) => (
@@ -247,111 +395,350 @@ export default function DinasPage() {
                 <button
                   type="button"
                   onClick={() => {
+                    setSearchQuery("");
                     setCategoryFilter("all");
                     setStatusFilter("all");
                     setSpecialFilter("all");
                   }}
-                  className="inline-flex items-center gap-1 rounded-md px-2 py-1.5 font-medium text-[#134e4a] hover:bg-[#eaf4f2]"
+                  className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold text-[#134e4a] hover:bg-[#eaf4f2]"
                 >
-                  <RotateCcw className="h-3 w-3" />
+                  <RotateCcw className="h-3.5 w-3.5" />
                   Hapus Filter
                 </button>
               )}
 
-              <span className="ml-auto tabular-nums text-[#646964]">
-                Menampilkan{" "}
-                <strong className="text-[#1a1c19]">{sortedQueue.length}</strong>{" "}
-                laporan
-              </span>
+              <div className="ml-auto flex items-center gap-3">
+                <span className="font-mono tabular-nums text-[#646964]">
+                  Menampilkan{" "}
+                  <strong className="text-[#1a1c19]">
+                    {sortedQueue.length}
+                  </strong>{" "}
+                  laporan
+                </span>
+
+                {/* Desktop View Toggle: Tabel vs Kartu */}
+                <div
+                  role="group"
+                  aria-label="Mode tampilan antrean"
+                  className="hidden items-center rounded-lg border border-[#e2dfd6] bg-[#f1efe8] p-0.5 md:inline-flex"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("table")}
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                      viewMode === "table"
+                        ? "bg-white font-semibold text-[#134e4a] shadow-xs ring-1 ring-[#cfc9bc]/70"
+                        : "text-[#535853] hover:text-[#1a1c19]"
+                    )}
+                  >
+                    <LayoutList className="h-3.5 w-3.5" />
+                    Tabel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("cards")}
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                      viewMode === "cards"
+                        ? "bg-white font-semibold text-[#134e4a] shadow-xs ring-1 ring-[#cfc9bc]/70"
+                        : "text-[#535853] hover:text-[#1a1c19]"
+                    )}
+                  >
+                    <LayoutGrid className="h-3.5 w-3.5" />
+                    Kartu
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 
-          {/* Queue Cards with Integrated Footers */}
-          <div className="space-y-3.5">
-            {sortedQueue.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-[#cfc9bc] bg-white p-10 text-center text-sm text-[#646964]">
-                Tidak ada laporan yang sesuai dengan filter saat ini.
+          {sortedQueue.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[#cfc9bc] bg-white p-10 text-center text-sm text-[#646964]">
+              Tidak ada laporan yang sesuai dengan filter pencarian saat ini.
+            </div>
+          ) : viewMode === "cards" ? (
+            renderCardList()
+          ) : (
+            <>
+              {/* Mobile Card Fallback (< md) */}
+              {renderCardList("md:hidden")}
+
+              {/* High-Density Triage Data Grid (>= md, @felipemenezes098 + @sean0205) */}
+              <div className="hidden overflow-hidden rounded-xl border border-[#e2dfd6] bg-white md:block">
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-[#e2dfd6] bg-[#faf9f5] text-[11px] font-semibold uppercase tracking-[0.05em] text-[#646964]">
+                        <th className="px-4 py-3">Prioritas &amp; Skor</th>
+                        <th className="px-4 py-3">Sekolah &amp; Kode</th>
+                        <th className="px-4 py-3">Kategori &amp; Bukti</th>
+                        <th className="px-4 py-3">Rubrik (K · B · D · T)</th>
+                        <th className="px-4 py-3">Sinyal Lapangan</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3 text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#efede6]">
+                      {sortedQueue.map((report) => {
+                        const school = schoolMap.get(report.school_id);
+                        const effectiveK =
+                          report.final_k ?? report.ai_recommended_k ?? 1;
+                        const effectiveB =
+                          report.final_b ?? report.ai_recommended_b ?? 1;
+                        const isSuspected =
+                          report.status === "submitted" &&
+                          report.ai_recommended_b === 5;
+                        const isFinal = report.final_k !== null;
+
+                        return (
+                          <tr
+                            key={report.id}
+                            className={cn(
+                              "align-top transition-colors hover:bg-[#faf9f5]",
+                              report.is_safety_fast_track &&
+                                "border-l-4 border-l-[#b42318] bg-[#fdfaf9]"
+                            )}
+                          >
+                            {/* Col 1: Priority Score + Emergency Flag */}
+                            <td className="px-4 py-3.5">
+                              <div
+                                className={cn(
+                                  "font-mono text-base font-bold tabular-nums",
+                                  report.is_safety_fast_track
+                                    ? "text-[#9f1d22]"
+                                    : "text-[#1a1c19]"
+                                )}
+                              >
+                                {formatScoreId(report.priority_score)}
+                                <span className="font-sans text-[11px] font-normal text-[#737873]">
+                                  /5,00
+                                </span>
+                              </div>
+                              {report.is_safety_fast_track ? (
+                                <span className="mt-1 inline-flex items-center gap-1 rounded bg-[#fdf2f2] px-1.5 py-0.5 text-[10px] font-semibold text-[#9f1d22] ring-1 ring-[#efcaca]">
+                                  <ShieldAlert className="h-3 w-3" />
+                                  Darurat B=5
+                                </span>
+                              ) : isSuspected ? (
+                                <span className="mt-1 inline-flex items-center gap-1 rounded bg-[#fef8ec] px-1.5 py-0.5 text-[10px] font-semibold text-[#8f510d] ring-1 ring-[#eed39d]">
+                                  <AlertTriangle className="h-3 w-3" />
+                                  Dugaan B=5
+                                </span>
+                              ) : (
+                                <span className="mt-0.5 block text-[11px] text-[#737873]">
+                                  {isFinal ? "Skor resmi" : "Estimasi awal"}
+                                </span>
+                              )}
+                            </td>
+
+                            {/* Col 2: School + Code + 3T */}
+                            <td className="px-4 py-3.5">
+                              <div className="font-semibold text-[#1a1c19]">
+                                {school?.name ?? "Sekolah"}
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#646964]">
+                                <span className="font-mono tabular-nums text-[#535853]">
+                                  {report.report_code}
+                                </span>
+                                <span>·</span>
+                                <span>{school?.district}</span>
+                              </div>
+                              {school?.is_remote_3t && (
+                                <span className="mt-1 inline-flex items-center gap-1 rounded bg-[#f2f3fb] px-1.5 py-0.5 text-[10px] font-semibold text-[#3b428a] ring-1 ring-[#cfd3ee]">
+                                  <Compass className="h-2.5 w-2.5" />
+                                  Wilayah 3T
+                                </span>
+                              )}
+                            </td>
+
+                            {/* Col 3: Category & Photo Proof */}
+                            <td className="px-4 py-3.5">
+                              <div className="font-medium text-[#1a1c19]">
+                                {CATEGORY_LABELS[report.category]}
+                              </div>
+                              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                <span className="rounded bg-[#f1efe8] px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[#535853]">
+                                  {report.photos_json.length} foto
+                                </span>
+                                <span className="text-[11px] text-[#646964]">
+                                  {report.ai_status === "fallback_manual"
+                                    ? "Fallback manual"
+                                    : `AI: ${report.ai_severity ?? "–"}`}
+                                </span>
+                              </div>
+                            </td>
+
+                            {/* Col 4: K B D T Inline Monospace Strip */}
+                            <td className="px-4 py-3.5">
+                              <div className="flex flex-wrap items-center gap-1 font-mono text-[11px] font-semibold tabular-nums">
+                                <span className="rounded border border-[#e2dfd6] bg-[#faf9f5] px-1.5 py-0.5 text-[#1a1c19]">
+                                  K:{effectiveK}
+                                </span>
+                                <span
+                                  className={cn(
+                                    "rounded border px-1.5 py-0.5",
+                                    effectiveB === 5
+                                      ? "border-[#efcaca] bg-[#fdf2f2] text-[#9f1d22]"
+                                      : "border-[#e2dfd6] bg-[#faf9f5] text-[#1a1c19]"
+                                  )}
+                                >
+                                  B:{effectiveB}
+                                </span>
+                                <span className="rounded border border-[#e2dfd6] bg-[#faf9f5] px-1.5 py-0.5 text-[#1a1c19]">
+                                  D:{report.score_d}
+                                </span>
+                                <span className="rounded border border-[#e2dfd6] bg-[#faf9f5] px-1.5 py-0.5 text-[#1a1c19]">
+                                  T:{report.score_t}
+                                </span>
+                              </div>
+                              <div className="mt-1 flex items-center gap-1.5 text-[10px]">
+                                <span
+                                  className={cn(
+                                    "rounded px-1.5 py-0.2 font-mono font-semibold",
+                                    isFinal
+                                      ? "bg-[#e7e4dc] text-[#1a1c19]"
+                                      : "bg-[#fef8ec] text-[#8f510d]"
+                                  )}
+                                >
+                                  {isFinal ? "Final" : "Est."}
+                                </span>
+                                <span className="font-mono tabular-nums text-[#737873]">
+                                  {report.affected_students} siswa
+                                </span>
+                              </div>
+                            </td>
+
+                            {/* Col 5: Field Signals (GPS, Manual Review, Tier) */}
+                            <td className="px-4 py-3.5">
+                              <div className="flex flex-col items-start gap-1">
+                                <span
+                                  className={cn(
+                                    "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ring-1",
+                                    report.location_verified
+                                      ? "bg-[#edf7f1] text-[#1b603b] ring-[#b8dfc6]"
+                                      : "bg-[#fef8ec] text-[#8f510d] ring-[#eed39d]"
+                                  )}
+                                >
+                                  <MapPin className="h-2.5 w-2.5" />
+                                  {report.location_verified
+                                    ? `≤ 500 m (${formatDistance(report.distance_from_school_m)})`
+                                    : `> 500 m (${formatDistance(report.distance_from_school_m)})`}
+                                </span>
+
+                                {report.ai_needs_manual_review && (
+                                  <span className="inline-flex items-center gap-1 rounded bg-[#fef8ec] px-1.5 py-0.5 text-[10px] font-medium text-[#8f510d] ring-1 ring-[#eed39d]">
+                                    <UserCheck className="h-2.5 w-2.5" />
+                                    Telaah Manual
+                                  </span>
+                                )}
+
+                                {report.verification_tier && (
+                                  <span className="text-[10px] text-[#646964]">
+                                    Jalur:{" "}
+                                    {report.verification_tier === "korwil_3t"
+                                      ? "Korwil 3T"
+                                      : "Dinas Kab."}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+
+                            {/* Col 6: Status */}
+                            <td className="px-4 py-3.5">
+                              <StatusBadge status={report.status} />
+                            </td>
+
+                            {/* Col 7: Action */}
+                            <td className="px-4 py-3.5 text-right">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedReportId(report.id)}
+                                className={cn(
+                                  "min-h-8 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+                                  report.status === "submitted"
+                                    ? "bg-[#134e4a] text-white hover:bg-[#0e3b38]"
+                                    : "border border-[#cfc9bc] bg-white text-[#1a1c19] hover:bg-[#f1efe8]"
+                                )}
+                              >
+                                {report.status === "submitted"
+                                  ? "Tinjau & Verifikasi"
+                                  : "Kelola Progres"}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            ) : (
-              sortedQueue.map((report) => {
-                const school = schoolMap.get(report.school_id);
-                return (
-                  <PriorityExplainCard
-                    key={report.id}
-                    report={report}
-                    school={school}
-                    rank={null}
-                    footer={
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs text-[#646964]">
-                          <strong className="tabular-nums text-[#1a1c19]">
-                            {report.photos_json.length} foto
-                          </strong>{" "}
-                          ·{" "}
-                          {report.status === "submitted"
-                            ? "Menunggu penetapan nilai akhir K & B oleh petugas"
-                            : report.verification_tier === "korwil_3t"
-                              ? "Diverifikasi melalui jalur Korwil 3T"
-                              : "Diverifikasi petugas Dinas Kabupaten"}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedReportId(report.id)}
-                          className={cn(
-                            "rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors",
-                            report.status === "submitted"
-                              ? "bg-[#134e4a] text-white hover:bg-[#0e3b38]"
-                              : "border border-[#cfc9bc] bg-white text-[#1a1c19] hover:bg-[#f1efe8]"
-                          )}
-                        >
-                          {report.status === "submitted"
-                            ? "Tinjau & Verifikasi"
-                            : "Kelola Progres"}
-                        </button>
-                      </div>
-                    }
-                  />
-                );
-              })
-            )}
-          </div>
+            </>
+          )}
         </div>
       )}
 
+      {/* Tab 2: Priority Weights & Audit Trail */}
       {activeTab === "bobot" && <WeightConfigPanel />}
 
+      {/* Tab 3: School Directory Governance (@sean0205 Data Grid Table) */}
       {activeTab === "sekolah" && (
         <section className="overflow-hidden rounded-xl border border-[#e2dfd6] bg-white">
-          <div className="border-b border-[#efede6] p-5">
-            <h2 className="text-base font-bold text-[#1a1c19]">
-              Direktori &amp; Pemutakhiran Profil Sekolah
-            </h2>
-            <p className="mt-0.5 text-xs text-[#646964]">
-              Jumlah siswa terdaftar dan koordinat sekolah hanya dapat diubah
-              oleh Admin Dinas agar batas perhitungan siswa terdampak tetap
-              akurat.
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#efede6] bg-[#faf9f5] p-5">
+            <div>
+              <h2 className="text-base font-bold text-[#1a1c19]">
+                Direktori &amp; Tata Kelola Profil SD Negeri
+              </h2>
+              <p className="mt-0.5 text-xs text-[#646964]">
+                Jumlah siswa terdaftar, titik koordinat NPSN, dan status wilayah
+                3T dikelola khusus oleh Admin Dinas agar batas pelaporan kepala
+                sekolah tetap akurat.
+              </p>
+            </div>
+
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute top-2.5 left-2.5 h-3.5 w-3.5 text-[#737873]" />
+              <input
+                type="text"
+                value={schoolSearch}
+                onChange={(e) => setSchoolSearch(e.target.value)}
+                placeholder="Cari sekolah atau NPSN..."
+                className="min-h-9 w-full rounded-lg border border-[#cfc9bc] bg-white py-1.5 pr-3 pl-8 text-xs text-[#1a1c19] placeholder:text-[#8b8f8b]"
+              />
+            </div>
           </div>
 
           <div className="space-y-4 p-5">
             {schoolFeedback && (
-              <div className="flex items-center gap-2 rounded-lg border border-[#b8dfc6] bg-[#edf7f1] px-3.5 py-2.5 text-xs font-medium text-[#1b603b]">
-                <CheckCircle2 className="h-4 w-4 shrink-0" />
-                {schoolFeedback}
-              </div>
+              <CivicAlert
+                variant={schoolFeedback.ok ? "success" : "error"}
+                title={
+                  schoolFeedback.ok
+                    ? "Profil sekolah diperbarui"
+                    : "Gagal memperbarui profil sekolah"
+                }
+              >
+                {schoolFeedback.message}
+              </CivicAlert>
             )}
 
             {editingSchool && (
               <form
                 onSubmit={handleSaveSchool}
-                className="space-y-3.5 rounded-xl border border-[#b6d8d2] bg-[#eaf4f2]/40 p-4 text-xs"
+                className="space-y-3.5 rounded-xl border border-[#b6d8d2] bg-[#eaf4f2]/45 p-4 text-xs"
               >
-                <div className="font-bold text-[#1a1c19]">
-                  Perbarui Data: {editingSchool.name}{" "}
-                  <span className="font-mono font-normal text-[#535853]">
-                    (NPSN {editingSchool.npsn})
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-bold text-[#1a1c19]">
+                    Pemutakhiran Data: {editingSchool.name}{" "}
+                    <span className="font-mono font-normal tabular-nums text-[#535853]">
+                      (NPSN {editingSchool.npsn})
+                    </span>
+                  </div>
+                  <span className="rounded bg-white px-2 py-0.5 font-mono text-[10px] font-semibold text-[#134e4a] ring-1 ring-[#b6d8d2]">
+                    Wewenang Admin Dinas
                   </span>
                 </div>
+
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div>
                     <label
@@ -364,12 +751,12 @@ export default function DinasPage() {
                       id="edit-student-count"
                       type="number"
                       min={1}
-                      max={3000}
+                      max={5000}
                       value={editStudentCount}
                       onChange={(e) =>
                         setEditStudentCount(Number(e.target.value))
                       }
-                      className="w-full rounded-lg border border-[#cfc9bc] bg-white px-2.5 py-2 tabular-nums text-[#1a1c19]"
+                      className="min-h-10 w-full rounded-lg border border-[#cfc9bc] bg-white px-2.5 py-2 font-mono tabular-nums text-[#1a1c19]"
                     />
                   </div>
                   <div>
@@ -385,7 +772,7 @@ export default function DinasPage() {
                       step="0.000001"
                       value={editLat}
                       onChange={(e) => setEditLat(Number(e.target.value))}
-                      className="w-full rounded-lg border border-[#cfc9bc] bg-white px-2.5 py-2 font-mono tabular-nums text-[#1a1c19]"
+                      className="min-h-10 w-full rounded-lg border border-[#cfc9bc] bg-white px-2.5 py-2 font-mono tabular-nums text-[#1a1c19]"
                     />
                   </div>
                   <div>
@@ -401,33 +788,33 @@ export default function DinasPage() {
                       step="0.000001"
                       value={editLng}
                       onChange={(e) => setEditLng(Number(e.target.value))}
-                      className="w-full rounded-lg border border-[#cfc9bc] bg-white px-2.5 py-2 font-mono tabular-nums text-[#1a1c19]"
+                      className="min-h-10 w-full rounded-lg border border-[#cfc9bc] bg-white px-2.5 py-2 font-mono tabular-nums text-[#1a1c19]"
                     />
                   </div>
                 </div>
 
-                <label className="flex items-center gap-2 font-medium text-[#1a1c19]">
+                <label className="flex cursor-pointer items-center gap-2 font-medium text-[#1a1c19]">
                   <input
                     type="checkbox"
                     checked={edit3t}
                     onChange={(e) => setEdit3t(e.target.checked)}
                     className="rounded accent-[#3b428a]"
                   />
-                  Tetapkan sebagai sekolah Wilayah 3T (jalur verifikasi
-                  berjenjang Korwil)
+                  Tetapkan sebagai sekolah Wilayah 3T (mengaktifkan jalur
+                  verifikasi berjenjang Korwil)
                 </label>
 
                 <div className="flex justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setEditingSchool(null)}
-                    className="rounded-lg border border-[#cfc9bc] bg-white px-3.5 py-1.5 font-semibold text-[#535853] hover:bg-[#f1efe8]"
+                    className="min-h-9 rounded-lg border border-[#cfc9bc] bg-white px-3.5 py-1.5 font-semibold text-[#535853] hover:bg-[#f1efe8]"
                   >
                     Batal
                   </button>
                   <button
                     type="submit"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#134e4a] px-3.5 py-1.5 font-semibold text-white hover:bg-[#0e3b38]"
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#134e4a] px-3.5 py-1.5 font-semibold text-white hover:bg-[#0e3b38]"
                   >
                     <Save className="h-3.5 w-3.5" />
                     Simpan Perubahan
@@ -439,65 +826,80 @@ export default function DinasPage() {
             <div className="overflow-x-auto rounded-lg border border-[#efede6]">
               <table className="w-full border-collapse text-left text-xs">
                 <thead>
-                  <tr className="border-b border-[#e7e4dc] bg-[#faf9f5] text-[#646964]">
-                    <th className="px-3.5 py-2.5 font-semibold">Sekolah</th>
-                    <th className="px-3.5 py-2.5 font-semibold">NPSN</th>
-                    <th className="px-3.5 py-2.5 font-semibold">Kecamatan</th>
-                    <th className="px-3.5 py-2.5 font-semibold">Siswa</th>
-                    <th className="px-3.5 py-2.5 font-semibold">Kategori Wilayah</th>
-                    <th className="px-3.5 py-2.5 text-right font-semibold">
-                      Aksi
-                    </th>
+                  <tr className="border-b border-[#e7e4dc] bg-[#faf9f5] text-[11px] font-semibold uppercase tracking-[0.05em] text-[#646964]">
+                    <th className="px-3.5 py-2.5">Sekolah</th>
+                    <th className="px-3.5 py-2.5">NPSN</th>
+                    <th className="px-3.5 py-2.5">Kecamatan</th>
+                    <th className="px-3.5 py-2.5">Siswa &amp; Sumber</th>
+                    <th className="px-3.5 py-2.5">Koordinat</th>
+                    <th className="px-3.5 py-2.5">Wilayah</th>
+                    <th className="px-3.5 py-2.5 text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#efede6]">
-                  {schools.map((sch) => (
-                    <tr
-                      key={sch.id}
-                      className="transition-colors hover:bg-[#faf9f5]"
-                    >
-                      <td className="px-3.5 py-3 font-semibold text-[#1a1c19]">
-                        {sch.name}
-                      </td>
-                      <td className="px-3.5 py-3 font-mono text-[#535853]">
-                        {sch.npsn}
-                      </td>
-                      <td className="px-3.5 py-3 text-[#535853]">
-                        {sch.district}
-                      </td>
-                      <td className="px-3.5 py-3">
-                        <span className="tabular-nums font-semibold text-[#1a1c19]">
-                          {sch.student_count}
-                        </span>{" "}
-                        <span className="text-[11px] text-[#737873]">
-                          (
-                          {sch.student_count_source === "referensi_publik"
-                            ? "Referensi"
-                            : "Diperbarui Dinas"}
-                          )
-                        </span>
-                      </td>
-                      <td className="px-3.5 py-3">
-                        {sch.is_remote_3t ? (
-                          <span className="inline-flex items-center gap-1 rounded bg-[#f2f3fb] px-2 py-0.5 text-[11px] font-semibold text-[#3b428a] ring-1 ring-[#cfd3ee]">
-                            <Compass className="h-3 w-3" />
-                            Wilayah 3T
-                          </span>
-                        ) : (
-                          <span className="text-[#646964]">Reguler</span>
+                  {filteredDirectorySchools.map((sch) => {
+                    const isEditingRow = editingSchool?.id === sch.id;
+                    return (
+                      <tr
+                        key={sch.id}
+                        className={cn(
+                          "transition-colors",
+                          isEditingRow
+                            ? "bg-[#eaf4f2]/55"
+                            : "hover:bg-[#faf9f5]"
                         )}
-                      </td>
-                      <td className="px-3.5 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => openSchoolEditor(sch)}
-                          className="rounded-md border border-[#cfc9bc] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1a1c19] transition-colors hover:bg-[#f1efe8]"
-                        >
-                          Ubah Data
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                      >
+                        <td className="px-3.5 py-3 font-semibold text-[#1a1c19]">
+                          {sch.name}
+                        </td>
+                        <td className="px-3.5 py-3 font-mono tabular-nums text-[#535853]">
+                          {sch.npsn}
+                        </td>
+                        <td className="px-3.5 py-3 text-[#535853]">
+                          {sch.district}
+                        </td>
+                        <td className="px-3.5 py-3">
+                          <span className="font-mono font-semibold tabular-nums text-[#1a1c19]">
+                            {sch.student_count}
+                          </span>{" "}
+                          <span
+                            className={cn(
+                              "ml-1 rounded px-1.5 py-0.5 text-[10px] font-medium",
+                              sch.student_count_source === "referensi_publik"
+                                ? "bg-[#f1efe8] text-[#646964]"
+                                : "bg-[#eaf4f2] text-[#134e4a]"
+                            )}
+                          >
+                            {sch.student_count_source === "referensi_publik"
+                              ? "Referensi"
+                              : "Diperbarui Dinas"}
+                          </span>
+                        </td>
+                        <td className="px-3.5 py-3 font-mono text-[11px] tabular-nums text-[#646964]">
+                          {sch.latitude.toFixed(4)}, {sch.longitude.toFixed(4)}
+                        </td>
+                        <td className="px-3.5 py-3">
+                          {sch.is_remote_3t ? (
+                            <span className="inline-flex items-center gap-1 rounded bg-[#f2f3fb] px-2 py-0.5 text-[11px] font-semibold text-[#3b428a] ring-1 ring-[#cfd3ee]">
+                              <Compass className="h-3 w-3" />
+                              Wilayah 3T
+                            </span>
+                          ) : (
+                            <span className="text-[#646964]">Reguler</span>
+                          )}
+                        </td>
+                        <td className="px-3.5 py-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => openSchoolEditor(sch)}
+                            className="rounded-lg border border-[#cfc9bc] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1a1c19] transition-colors hover:bg-[#f1efe8]"
+                          >
+                            Ubah Data
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

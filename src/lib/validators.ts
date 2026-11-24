@@ -378,15 +378,25 @@ export const createReportSchema = z.object({
 });
 
 export const updateSchoolSchema = z.object({
-  student_count: z.number().int().min(1).max(5000),
-  latitude: z.number().min(-11).max(6),
-  longitude: z.number().min(95).max(141),
+  student_count: z
+    .number()
+    .int("Jumlah siswa harus bilangan bulat.")
+    .min(1, "Jumlah siswa minimal 1.")
+    .max(5000, "Jumlah siswa melebihi batas wajar SD."),
+  latitude: z
+    .number()
+    .min(-90, "Latitude minimal -90.")
+    .max(90, "Latitude maksimal 90."),
+  longitude: z
+    .number()
+    .min(-180, "Longitude minimal -180.")
+    .max(180, "Longitude maksimal 180."),
   is_remote_3t: z.boolean(),
 });
 
 export const statusTransitionSchema = z.object({
   to_status: reportStatusSchema,
-  note: z.string().trim().max(500).optional(),
+  note: z.string().trim().max(2000).nullable().optional(),
   completion_photos: z
     .array(
       z.object({
@@ -395,5 +405,6 @@ export const statusTransitionSchema = z.object({
         size_kb: z.number().int().min(1).max(300),
       })
     )
+    .max(5)
     .optional(),
 });

@@ -2,15 +2,20 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Camera,
   Check,
   Eraser,
   ImagePlus,
+  Minus,
   Paintbrush,
+  Plus,
+  RotateCcw,
   ShieldCheck,
   Trash2,
-  X,
+  UploadCloud,
 } from "lucide-react";
+import { CivicAlert, CivicDialog } from "@/components/ui/CivicPrimitives";
 import {
   compressSourceToTargetKb,
   loadFileToImage,
@@ -20,27 +25,46 @@ import { createSampleReportSvgDataUrl } from "@/lib/mock-data";
 import type { ReportPhoto, ShotType } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-interface PhotoPrivacyEditorProps {
+export interface PhotoPrivacyEditorProps {
   photos: ReportPhoto[];
   onChange: (photos: ReportPhoto[]) => void;
   schoolName?: string;
+  flaggedIndices?: number[];
+  onClearFlaggedIndex?: (idx: number) => void;
+  openBlurRequest?: { index: number; nonce: number } | null;
 }
 
+/**
+ * Replicates 21st.dev File Upload (Multiple Images) (@anubra266) + FileUpload (@arunjdass)
+ * + Dialog (@efferd) for 3-layer photo privacy protection & <= 200 KB client compression.
+ */
 export function PhotoPrivacyEditor({
   photos,
   onChange,
   schoolName = "SD NEGERI",
+  flaggedIndices = [],
+  onClearFlaggedIndex,
+  openBlurRequest,
 }: PhotoPrivacyEditorProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [compressing, setCompressing] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // State modal kuas sensor wajah manual
+  // Canvas manual face-blur editor modal state
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isDrawing, setIsDrawing] = useState(false);
-  const [brushRadius, setBrushRadius] = useState(26);
+  const [brushRadius, setBrushRadius] = useState(28);
   const [hasAppliedBlurInModal, setHasAppliedBlurInModal] = useState(false);
+  const [canvasResetTick, setCanvasResetTick] = useState(0);
+
+  useEffect(() => {
+    if (!openBlurRequest) return;
+    if (photos[openBlurRequest.index]) {
+      setEditingIndex(openBlurRequest.index);
+    }
+  }, [openBlurRequest, photos]);
 
   const reindexPhotos = (list: ReportPhoto[]): ReportPhoto[] =>
     list.map((item, idx) => ({
@@ -49,11 +73,7 @@ export function PhotoPrivacyEditor({
       shot_type: (idx === 0 ? "wide_shot" : "damage_detail") as ShotType,
     }));
 
-  const handleFilesSelected = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const files = Array.from(e.target.files ?? []);
-    e.target.value = "";
+  const processFiles = async (files: File[]) => {
     if (files.length === 0) return;
 
     const remainingSlots = 5 - photos.length;
@@ -71,7 +91,7 @@ export function PhotoPrivacyEditor({
 
       for (const file of selected) {
         if (!file.type.startsWith("image/")) {
-          throw new Error(`Berkas "${file.name}" bukan gambar yang valid.`);
+          throw new Error(`Berkas "${file.name}" bukan format gambar yang didukung.`);
         }
         const originalKb = Math.max(1, Math.round(file.size / 1024));
         const img = await loadFileToImage(file);
@@ -97,6 +117,22 @@ export function PhotoPrivacyEditor({
     }
   };
 
+  const handleFilesSelected = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    await processFiles(files);
+  };
+
+  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    if (compressing || photos.length >= 5) return;
+    const files = Array.from(e.dataTransfer.files ?? []);
+    await processFiles(files);
+  };
+
   const handleAddSamplePhotos = () => {
     setErrorMsg(null);
     const wide: ReportPhoto = {
@@ -120,19 +156,11 @@ export function PhotoPrivacyEditor({
 
   const handleRemove = (idx: number) => {
     const next = photos.filter((_, i) => i !== idx);
+    onClearFlaggedIndex?.(idx);
     onChange(reindexPhotos(next));
   };
 
-  useEffect(() => {
-    if (editingIndex === null) return;
-    const handleKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") setEditingIndex(null);
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [editingIndex]);
-
-  // Muat gambar ke canvas editor ketika modal kuas blur dibuka
+  // Render target image onto HTML5 Canvas when modal opens or resets
   useEffect(() => {
     if (editingIndex === null) return;
     const target = photos[editingIndex];
@@ -151,7 +179,7 @@ export function PhotoPrivacyEditor({
       setHasAppliedBlurInModal(false);
     };
     img.src = target.url;
-  }, [editingIndex, photos]);
+  }, [editingIndex, photos, canvasResetTick]);
 
   const applyPixelateSpot = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
@@ -215,6 +243,9 @@ export function PhotoPrivacyEditor({
           : p
       );
       onChange(updated);
+      if (hasAppliedBlurInModal) {
+        onClearFlaggedIndex?.(editingIndex);
+      }
       setEditingIndex(null);
     } finally {
       setCompressing(false);
@@ -226,30 +257,50 @@ export function PhotoPrivacyEditor({
     (sum, p) => sum + (p.original_size_kb ?? p.size_kb),
     0
   );
+  const savingsPct =
+    totalOriginalKb > totalCompressedKb
+      ? Math.round(((totalOriginalKb - totalCompressedKb) / totalOriginalKb) * 100)
+      : 0;
+  const anyOverTarget = photos.some((p) => p.size_kb > TARGET_IMAGE_MAX_KB);
 
   return (
     <div className="space-y-3.5">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <p className="text-xs leading-relaxed text-[#535853]">
-          <strong className="text-[#1a1c19]">Foto #1 (Tampak Depan):</strong>{" "}
-          tunjukkan bangunan atau papan nama sekolah.{" "}
-          <strong className="text-[#1a1c19]">Foto #2–#5:</strong> dekatkan ke
-          titik kerusakan. Ukuran otomatis diperkecil hingga ≤{" "}
-          {TARGET_IMAGE_MAX_KB} KB agar hemat kuota.
-        </p>
+      {/* Guided Composition Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="rounded-md bg-[#eaf4f2] px-2.5 py-1 font-semibold text-[#134e4a] ring-1 ring-[#b6d8d2]">
+            Foto #1 Wajib: Tampak Depan / Papan Nama
+          </span>
+          <span className="rounded-md bg-[#f1efe8] px-2.5 py-1 font-medium text-[#535853] ring-1 ring-[#e2dfd6]">
+            Foto #2–#5: Detail Titik Kerusakan
+          </span>
+        </div>
 
         <button
           type="button"
           onClick={handleAddSamplePhotos}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[#cfc9bc] bg-[#faf9f5] px-2.5 py-1.5 text-xs font-medium text-[#535853] transition-colors hover:bg-[#f1efe8] hover:text-[#1a1c19]"
+          className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[#cfc9bc] bg-[#faf9f5] px-3 py-1.5 text-xs font-semibold text-[#535853] transition-colors hover:bg-[#f1efe8] hover:text-[#1a1c19]"
         >
-          <ImagePlus className="h-3.5 w-3.5" />
+          <ImagePlus className="h-3.5 w-3.5 text-[#134e4a]" />
           Muat 2 Foto Contoh
         </button>
       </div>
 
-      {/* Upload Bar */}
-      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-[#cfc9bc] bg-[#faf9f5] p-3.5">
+      {/* Native Multi-Image Dropzone (@arunjdass + @anubra266) */}
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (photos.length < 5) setIsDragging(true);
+        }}
+        onDragLeave={() => setIsDragging(false)}
+        onDrop={handleDrop}
+        className={cn(
+          "rounded-xl border border-dashed p-4 transition-colors",
+          isDragging
+            ? "border-[#134e4a] bg-[#eaf4f2]/50"
+            : "border-[#cfc9bc] bg-[#faf9f5]"
+        )}
+      >
         <input
           ref={fileInputRef}
           type="file"
@@ -258,191 +309,261 @@ export function PhotoPrivacyEditor({
           onChange={handleFilesSelected}
           className="hidden"
         />
-        <button
-          type="button"
-          disabled={compressing || photos.length >= 5}
-          onClick={() => fileInputRef.current?.click()}
-          className="inline-flex items-center gap-2 rounded-lg bg-[#134e4a] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0e3b38] disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <Camera className="h-4 w-4" />
-          {compressing
-            ? "Memproses foto..."
-            : photos.length === 0
-              ? "Ambil atau Pilih Foto"
-              : `Tambah Foto (${photos.length}/5)`}
-        </button>
 
-        {photos.length > 0 ? (
-          <span className="text-xs text-[#1b603b]">
-            <strong>{photos.length} foto siap kirim</strong>{" "}
-            <span className="font-mono text-[11px] text-[#535853]">
-              ({(totalOriginalKb / 1024).toFixed(1).replace(".", ",")} MB →{" "}
-              {totalCompressedKb} KB)
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#e2dfd6] bg-white text-[#134e4a]">
+              <UploadCloud className="h-5 w-5" />
             </span>
-          </span>
-        ) : (
-          <span className="text-xs text-[#737873]">
-            Unggah minimal 2 foto (tampak depan + detail kerusakan).
-          </span>
+            <div className="text-xs leading-relaxed">
+              <div className="font-semibold text-[#1a1c19]">
+                Ketuk untuk memotret atau seret foto ke kotak ini
+              </div>
+              <p className="text-[#646964]">
+                Otomatis dikompresi ke target ≤ {TARGET_IMAGE_MAX_KB} KB/foto
+                (maks. 1280px) agar hemat kuota 3G.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={compressing || photos.length >= 5}
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#134e4a] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0e3b38] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Camera className="h-4 w-4" />
+            {compressing
+              ? "Mengompresi foto..."
+              : photos.length === 0
+                ? "Ambil atau Pilih Foto"
+                : `Tambah Foto (${photos.length}/5)`}
+          </button>
+        </div>
+
+        {/* Bandwidth & Slot Status Strip */}
+        {photos.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#e7e4dc] pt-2.5 text-xs">
+            <span className="font-medium text-[#1b603b]">
+              <strong className="font-mono tabular-nums">
+                {photos.length}/5
+              </strong>{" "}
+              foto siap kirim
+              {savingsPct > 0 && (
+                <span className="ml-1.5 rounded bg-[#edf7f1] px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-[#1b603b] ring-1 ring-[#b8dfc6]">
+                  hemat {savingsPct}%
+                </span>
+              )}
+            </span>
+
+            <span
+              className={cn(
+                "font-mono text-[11px] tabular-nums",
+                anyOverTarget ? "font-semibold text-[#8f510d]" : "text-[#535853]"
+              )}
+            >
+              {(totalOriginalKb / 1024).toFixed(1).replace(".", ",")} MB →{" "}
+              {totalCompressedKb} KB total
+            </span>
+          </div>
         )}
       </div>
 
       {errorMsg && (
-        <div className="rounded-lg border border-[#efcaca] bg-[#fdf2f2] px-3 py-2 text-xs text-[#9f1d22]">
+        <CivicAlert variant="error" title="Gagal memproses berkas foto">
           {errorMsg}
-        </div>
+        </CivicAlert>
       )}
 
+      {/* Multi-Image Preview Grid */}
       {photos.length > 0 && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {photos.map((photo, idx) => (
-            <div
-              key={`${photo.index}-${idx}`}
-              className="overflow-hidden rounded-lg border border-[#e2dfd6] bg-white"
-            >
-              <div className="relative aspect-[10/7] bg-[#181a18]">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={photo.url}
-                  alt={`Pratinjau foto #${idx + 1}`}
-                  className="h-full w-full object-cover"
-                />
-                <span
-                  className={cn(
-                    "absolute top-2 left-2 rounded px-2 py-0.5 text-[10px] font-semibold tracking-wide",
-                    photo.shot_type === "wide_shot"
-                      ? "bg-[#134e4a] text-white"
-                      : "bg-[#181a18]/80 text-[#f6f5f0]"
-                  )}
-                >
-                  #{idx + 1}{" "}
-                  {photo.shot_type === "wide_shot" ? "Tampak Depan" : "Detail"}
-                </span>
-
-                {photo.has_blur_applied && (
-                  <span className="absolute top-2 right-2 inline-flex items-center gap-1 rounded bg-[#1b603b] px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                    <ShieldCheck className="h-3 w-3" />
-                    Disensor
-                  </span>
+          {photos.map((photo, idx) => {
+            const isFlagged = flaggedIndices.includes(idx);
+            return (
+              <div
+                key={`${photo.index}-${idx}`}
+                className={cn(
+                  "overflow-hidden rounded-xl border bg-white transition-all",
+                  isFlagged
+                    ? "border-[#9f1d22] ring-2 ring-[#efcaca]"
+                    : "border-[#e2dfd6]"
                 )}
-              </div>
+              >
+                <div className="relative aspect-[10/7] bg-[#181a18]">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={photo.url}
+                    alt={`Pratinjau foto #${idx + 1}`}
+                    className="h-full w-full object-cover"
+                  />
 
-              <div className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs">
-                <span className="font-mono text-[11px] tabular-nums text-[#646964]">
-                  {photo.size_kb} KB
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setEditingIndex(idx)}
-                    className="inline-flex items-center gap-1 rounded-md border border-[#e2dfd6] bg-[#faf9f5] px-2 py-1 text-[11px] font-semibold text-[#1a1c19] transition-colors hover:bg-[#f1efe8]"
+                  <span
+                    className={cn(
+                      "absolute top-2 left-2 rounded-md px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide tabular-nums",
+                      photo.shot_type === "wide_shot"
+                        ? "bg-[#134e4a] text-white"
+                        : "bg-[#181a18]/85 text-[#f6f5f0]"
+                    )}
                   >
-                    <Paintbrush className="h-3 w-3 text-[#134e4a]" />
-                    Sensor Wajah
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleRemove(idx)}
-                    title="Hapus foto"
-                    aria-label={`Hapus foto #${idx + 1}`}
-                    className="rounded-md border border-[#efcaca] bg-[#fdf2f2] p-1 text-[#9f1d22] transition-colors hover:bg-[#fae2e2]"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                    #{idx + 1}{" "}
+                    {photo.shot_type === "wide_shot"
+                      ? "Tampak Depan"
+                      : "Detail"}
+                  </span>
+
+                  {isFlagged ? (
+                    <span className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-md bg-[#9f1d22] px-2 py-0.5 text-[10px] font-semibold text-white shadow-xs">
+                      <AlertTriangle className="h-3 w-3" />
+                      Wajah Terdeteksi
+                    </span>
+                  ) : (
+                    photo.has_blur_applied && (
+                      <span className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-md bg-[#1b603b] px-2 py-0.5 text-[10px] font-semibold text-white">
+                        <ShieldCheck className="h-3 w-3" />
+                        Disensor
+                      </span>
+                    )
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 bg-[#faf9f5] px-3 py-2 text-xs">
+                  <span className="font-mono text-[11px] font-medium tabular-nums text-[#535853]">
+                    {photo.size_kb} KB
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setEditingIndex(idx)}
+                      className={cn(
+                        "inline-flex min-h-8 items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors",
+                        isFlagged
+                          ? "border-[#9f1d22] bg-[#9f1d22] text-white hover:bg-[#7d171b]"
+                          : "border-[#cfc9bc] bg-white text-[#1a1c19] hover:bg-[#f1efe8]"
+                      )}
+                    >
+                      <Paintbrush
+                        className={cn(
+                          "h-3 w-3",
+                          isFlagged ? "text-white" : "text-[#134e4a]"
+                        )}
+                      />
+                      Sensor Wajah
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemove(idx)}
+                      title="Hapus foto"
+                      aria-label={`Hapus foto #${idx + 1}`}
+                      className="inline-flex min-h-8 items-center justify-center rounded-md border border-[#efcaca] bg-[#fdf2f2] px-2 py-1 text-[#9f1d22] transition-colors hover:bg-[#fae2e2]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
-      {/* Modal Kuas Sensor Wajah Canvas */}
-      {editingIndex !== null && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#181a18]/75 p-4 backdrop-blur-[1px]"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setEditingIndex(null);
-          }}
-        >
-          <div className="w-full max-w-2xl rounded-xl border border-[#e2dfd6] bg-white p-5 shadow-xl">
-            <div className="flex items-start justify-between gap-3 border-b border-[#efede6] pb-3.5">
-              <div>
-                <h4 className="text-sm font-bold text-[#1a1c19]">
-                  Sensor Wajah pada Foto #{editingIndex + 1}
-                </h4>
-                <p className="mt-0.5 text-xs text-[#646964]">
-                  Usapkan kursor atau jari di atas wajah siswa/guru agar
-                  tersamarkan permanen sebelum foto diunggah.
-                </p>
-              </div>
+      {/* Layer-1 HTML5 Canvas Face-Blur Modal (@efferd Dialog) */}
+      <CivicDialog
+        open={editingIndex !== null}
+        onClose={() => setEditingIndex(null)}
+        maxWidthClass="max-w-2xl"
+        preventClose={compressing}
+        icon={<Paintbrush className="h-5 w-5" />}
+        title={`Sensor Wajah pada Foto #${(editingIndex ?? 0) + 1}`}
+        subtitle="Usapkan jari atau kursor di atas wajah siswa/guru agar disamarkan permanen sebelum foto keluar dari perangkat Anda."
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={compressing}
+              onClick={() => setCanvasResetTick((t) => t + 1)}
+              className="mr-auto inline-flex items-center gap-1.5 rounded-lg border border-[#cfc9bc] bg-white px-3 py-2 text-xs font-semibold text-[#535853] hover:bg-[#f1efe8]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Ulangi Goresan
+            </button>
+            <button
+              type="button"
+              disabled={compressing}
+              onClick={() => setEditingIndex(null)}
+              className="rounded-lg border border-[#cfc9bc] bg-white px-3.5 py-2 text-xs font-semibold text-[#535853] hover:bg-[#f1efe8]"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={compressing}
+              onClick={handleSaveBlurredPhoto}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#134e4a] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0e3b38] disabled:opacity-60"
+            >
+              <Check className="h-4 w-4" />
+              {compressing ? "Menyimpan..." : "Simpan Hasil Sensor"}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#e7e4dc] bg-[#faf9f5] px-3.5 py-2.5 text-xs">
+            <div className="flex items-center gap-2 font-medium text-[#1a1c19]">
+              <Eraser className="h-4 w-4 text-[#134e4a]" />
+              <span>Ukuran Kuas</span>
               <button
                 type="button"
-                onClick={() => setEditingIndex(null)}
-                aria-label="Tutup editor sensor"
-                className="rounded-md p-1.5 text-[#646964] transition-colors hover:bg-[#f1efe8] hover:text-[#1a1c19]"
+                onClick={() => setBrushRadius((r) => Math.max(12, r - 6))}
+                aria-label="Perkecil kuas"
+                className="rounded border border-[#cfc9bc] bg-white p-1 text-[#535853] hover:bg-[#f1efe8]"
               >
-                <X className="h-5 w-5" />
+                <Minus className="h-3 w-3" />
               </button>
-            </div>
-
-            <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <label className="flex items-center gap-2.5 font-medium text-[#1a1c19]">
-                <Eraser className="h-4 w-4 text-[#134e4a]" />
-                <span>Ukuran Kuas</span>
-                <input
-                  type="range"
-                  min={12}
-                  max={60}
-                  value={brushRadius}
-                  onChange={(e) => setBrushRadius(Number(e.target.value))}
-                  className="scope-slider w-28"
-                />
-                <span className="font-mono tabular-nums text-[#535853]">
-                  {brushRadius}px
-                </span>
-              </label>
-              <span className="text-[11px] text-[#646964]">
-                Diproses langsung di perangkat Anda
+              <input
+                type="range"
+                min={12}
+                max={60}
+                value={brushRadius}
+                onChange={(e) => setBrushRadius(Number(e.target.value))}
+                className="scope-slider w-24 sm:w-32"
+              />
+              <button
+                type="button"
+                onClick={() => setBrushRadius((r) => Math.min(60, r + 6))}
+                aria-label="Perbesar kuas"
+                className="rounded border border-[#cfc9bc] bg-white p-1 text-[#535853] hover:bg-[#f1efe8]"
+              >
+                <Plus className="h-3 w-3" />
+              </button>
+              <span className="font-mono font-semibold tabular-nums text-[#134e4a]">
+                {brushRadius}px
               </span>
             </div>
 
-            <div className="mt-3 overflow-hidden rounded-lg border border-[#cfc9bc] bg-[#181a18]">
-              <canvas
-                ref={canvasRef}
-                onPointerDown={(e) => {
-                  setIsDrawing(true);
-                  applyPixelateSpot(e.clientX, e.clientY);
-                }}
-                onPointerMove={(e) => {
-                  if (isDrawing) applyPixelateSpot(e.clientX, e.clientY);
-                }}
-                onPointerUp={() => setIsDrawing(false)}
-                onPointerLeave={() => setIsDrawing(false)}
-                className="max-h-[55vh] w-full cursor-crosshair touch-none object-contain"
-              />
-            </div>
+            <span className="inline-flex items-center gap-1 rounded-md bg-[#edf7f1] px-2 py-0.5 text-[11px] font-semibold text-[#1b603b] ring-1 ring-[#b8dfc6]">
+              <ShieldCheck className="h-3 w-3" />
+              Diproses 100% di perangkat Anda
+            </span>
+          </div>
 
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setEditingIndex(null)}
-                className="rounded-lg border border-[#cfc9bc] bg-white px-3.5 py-2 text-xs font-semibold text-[#535853] hover:bg-[#f1efe8]"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={compressing}
-                onClick={handleSaveBlurredPhoto}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#134e4a] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0e3b38] disabled:opacity-60"
-              >
-                <Check className="h-4 w-4" />
-                Simpan Hasil Sensor
-              </button>
-            </div>
+          <div className="overflow-hidden rounded-lg border border-[#cfc9bc] bg-[#181a18]">
+            <canvas
+              ref={canvasRef}
+              onPointerDown={(e) => {
+                setIsDrawing(true);
+                applyPixelateSpot(e.clientX, e.clientY);
+              }}
+              onPointerMove={(e) => {
+                if (isDrawing) applyPixelateSpot(e.clientX, e.clientY);
+              }}
+              onPointerUp={() => setIsDrawing(false)}
+              onPointerLeave={() => setIsDrawing(false)}
+              className="max-h-[55vh] w-full cursor-crosshair touch-none object-contain"
+            />
           </div>
         </div>
-      )}
+      </CivicDialog>
     </div>
   );
 }

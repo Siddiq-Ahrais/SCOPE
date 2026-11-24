@@ -13,16 +13,19 @@ import { dataUrlToUploadFile } from "./image-utils";
 import { SEED_REPORTS, SEED_SCHOOLS, SEED_WEIGHT_HISTORY } from "./mock-data";
 import {
   DEFAULT_PRIORITY_WEIGHTS,
+  computeKpiSummary,
   isAiOfficerAgreed,
   recalculateReportScores,
   validateWeightGuardrails,
 } from "./scoring";
+import { patchSchoolSchema, verifyReportSchema } from "./validators";
 import type {
   ChecklistProgressItem,
   CompletionPhoto,
   DamageCategory,
   DamageDetection,
   DamageScope,
+  KpiSummary,
   PriorityWeights,
   PublicReportItem,
   Report,
@@ -60,6 +63,18 @@ export interface SubmitReportInput {
   reported_lng: number | null;
 }
 
+export type SubmitReportResult =
+  | { ok: true; report: Report }
+  | {
+      ok: false;
+      statusCode: number;
+      error: string;
+      code?: string;
+      flaggedPhotoIndices?: number[];
+      existingReportCode?: string;
+      existingStatus?: string;
+    };
+
 export interface VerifyReportInput {
   final_k: 1 | 2 | 3 | 4 | 5;
   final_b: 1 | 2 | 3 | 4 | 5;
@@ -83,19 +98,40 @@ export interface UpdateSchoolInput {
   is_remote_3t: boolean;
 }
 
+interface ServerKpiResponse {
+  verification_lead_time?: {
+    overall_avg_hours?: number | null;
+    normal_avg_hours?: number | null;
+    remote_3t_avg_hours?: number | null;
+    verified_count?: number;
+  };
+  ai_officer_agreement?: {
+    rate_percent?: number | null;
+    agreed_count?: number;
+    evaluated_count?: number;
+  };
+  report_completeness?: {
+    rate_percent?: number | null;
+    total_count?: number;
+  };
+  breakdown?: {
+    total_reports?: number;
+    fast_track_count?: number;
+  };
+}
+
 interface ScopeContextValue extends PersistedState {
   hydrated: boolean;
   dataSource: DataSourceMode;
+  kpi: KpiSummary;
   setRole: (role: RoleType) => void;
-  submitReport: (
-    input: SubmitReportInput
-  ) => Promise<
-    | { ok: true; report: Report }
-    | { ok: false; statusCode: number; error: string }
-  >;
+  submitReport: (input: SubmitReportInput) => Promise<SubmitReportResult>;
   verifyReport: (
     reportId: string,
     input: VerifyReportInput
+  ) => Promise<{ ok: true; report: Report } | { ok: false; error: string }>;
+  retriageReport: (
+    reportId: string
   ) => Promise<{ ok: true; report: Report } | { ok: false; error: string }>;
   transitionReportStatus: (
     reportId: string,
@@ -201,6 +237,46 @@ function normalizeBackendReportToUiReport(
   };
 }
 
+function mapServerKpiPayload(
+  raw: ServerKpiResponse,
+  fallback: KpiSummary
+): KpiSummary {
+  const lead = raw.verification_lead_time;
+  const agree = raw.ai_officer_agreement;
+  const comp = raw.report_completeness;
+  const brk = raw.breakdown;
+
+  return {
+    avg_lead_time_hours:
+      lead?.overall_avg_hours !== undefined
+        ? lead.overall_avg_hours
+        : fallback.avg_lead_time_hours,
+    avg_lead_time_normal_hours:
+      lead?.normal_avg_hours !== undefined
+        ? lead.normal_avg_hours
+        : fallback.avg_lead_time_normal_hours,
+    avg_lead_time_3t_hours:
+      lead?.remote_3t_avg_hours !== undefined
+        ? lead.remote_3t_avg_hours
+        : fallback.avg_lead_time_3t_hours,
+    ai_officer_agreement_rate:
+      agree?.rate_percent !== undefined && agree.rate_percent !== null
+        ? Math.round(agree.rate_percent)
+        : fallback.ai_officer_agreement_rate,
+    ai_agreed_count: agree?.agreed_count ?? fallback.ai_agreed_count,
+    verified_with_ai_count:
+      agree?.evaluated_count ?? fallback.verified_with_ai_count,
+    completeness_rate:
+      comp?.rate_percent !== undefined && comp.rate_percent !== null
+        ? Math.round(comp.rate_percent)
+        : fallback.completeness_rate,
+    total_reports:
+      brk?.total_reports ?? comp?.total_count ?? fallback.total_reports,
+    verified_count: lead?.verified_count ?? fallback.verified_count,
+    fast_track_count: brk?.fast_track_count ?? fallback.fast_track_count,
+  };
+}
+
 function createPreviewAiTriage(
   category: DamageCategory,
   description: string,
@@ -279,18 +355,34 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<PersistedState>(buildInitialState);
   const [hydrated, setHydrated] = useState(false);
   const [dataSource, setDataSource] = useState<DataSourceMode>("demo");
+  const [serverKpi, setServerKpi] = useState<KpiSummary | null>(null);
+
+  const refreshServerKpi = useCallback(async () => {
+    try {
+      const kpiRes = await fetch("/api/kpi", {
+        cache: "no-store",
+        headers: { "X-Scope-Role": "admin_dinas" },
+      });
+      if (!kpiRes.ok) return null;
+      return (await kpiRes.json()) as ServerKpiResponse;
+    } catch {
+      return null;
+    }
+  }, []);
 
   const hydrateFromBackend = useCallback(async (): Promise<boolean> => {
     try {
-      const [schoolsRes, reportsRes, publicRes, weightsRes] = await Promise.all([
-        fetch("/api/schools", { cache: "no-store" }),
-        fetch("/api/reports", {
-          cache: "no-store",
-          headers: { "X-Scope-Role": "admin_dinas" },
-        }),
-        fetch("/api/public/reports", { cache: "no-store" }),
-        fetch("/api/weights", { cache: "no-store" }),
-      ]);
+      const [schoolsRes, reportsRes, publicRes, weightsRes, kpiRaw] =
+        await Promise.all([
+          fetch("/api/schools", { cache: "no-store" }),
+          fetch("/api/reports", {
+            cache: "no-store",
+            headers: { "X-Scope-Role": "admin_dinas" },
+          }),
+          fetch("/api/public/reports", { cache: "no-store" }),
+          fetch("/api/weights", { cache: "no-store" }),
+          refreshServerKpi(),
+        ]);
 
       if (!schoolsRes.ok || !reportsRes.ok || !weightsRes.ok) {
         return false;
@@ -324,7 +416,8 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
       const schools = Array.isArray(schoolsBody.schools)
         ? schoolsBody.schools
         : [];
-      const weights: PriorityWeights = weightsBody.weights ?? DEFAULT_PRIORITY_WEIGHTS;
+      const weights: PriorityWeights =
+        weightsBody.weights ?? DEFAULT_PRIORITY_WEIGHTS;
       const weightHistory = Array.isArray(weightsBody.history)
         ? weightsBody.history
         : [];
@@ -339,12 +432,19 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         weights,
         weightHistory,
       }));
+      if (kpiRaw) {
+        setServerKpi(
+          mapServerKpiPayload(kpiRaw, computeKpiSummary(reports, schools))
+        );
+      } else {
+        setServerKpi(null);
+      }
       setDataSource("api");
       return true;
     } catch {
       return false;
     }
-  }, []);
+  }, [refreshServerKpi]);
 
   useEffect(() => {
     let active = true;
@@ -396,7 +496,7 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const submitReport = useCallback(
-    async (input: SubmitReportInput) => {
+    async (input: SubmitReportInput): Promise<SubmitReportResult> => {
       if (dataSource === "api") {
         try {
           const formData = new FormData();
@@ -438,31 +538,41 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
           const body = (await res.json()) as {
             report?: ReportWithSchool;
             error?: string;
+            code?: string;
             flagged_photo_indices?: number[];
+            existing_report_code?: string;
+            existing_status?: string;
           };
 
           if (!res.ok || !body.report) {
+            const flagged = Array.isArray(body.flagged_photo_indices)
+              ? body.flagged_photo_indices
+              : undefined;
             const photoHint =
-              Array.isArray(body.flagged_photo_indices) &&
-              body.flagged_photo_indices.length > 0
-                ? ` (Foto #${body.flagged_photo_indices.map((i) => i + 1).join(", #")})`
+              flagged && flagged.length > 0
+                ? ` (Foto #${flagged.map((i) => i + 1).join(", #")})`
                 : "";
             return {
-              ok: false as const,
+              ok: false,
               statusCode: res.status,
               error: `${body.error ?? "Gagal mengirim laporan ke server."}${photoHint}`,
+              code: body.code,
+              flaggedPhotoIndices: flagged,
+              existingReportCode: body.existing_report_code,
+              existingStatus: body.existing_status,
             };
           }
 
           const normalized = normalizeBackendReportToUiReport(body.report);
+          setServerKpi(null);
           setState((prev) => ({
             ...prev,
             reports: [normalized, ...prev.reports],
           }));
-          return { ok: true as const, report: normalized };
+          return { ok: true, report: normalized };
         } catch (err) {
           return {
-            ok: false as const,
+            ok: false,
             statusCode: 500,
             error:
               err instanceof Error
@@ -476,7 +586,7 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
       const school = state.schools.find((s) => s.id === input.school_id);
       if (!school) {
         return {
-          ok: false as const,
+          ok: false,
           statusCode: 400,
           error: "Sekolah tidak ditemukan di direktori.",
         };
@@ -486,8 +596,9 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         input.affected_students > school.student_count
       ) {
         return {
-          ok: false as const,
+          ok: false,
           statusCode: 400,
+          code: "AFFECTED_STUDENTS_EXCEEDS_TOTAL",
           error: `Jumlah siswa terdampak harus antara 1 sampai ${school.student_count} (total siswa ${school.name}).`,
         };
       }
@@ -500,9 +611,12 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
       );
       if (duplicateActive) {
         return {
-          ok: false as const,
+          ok: false,
           statusCode: 409,
-          error: `HTTP 409 Conflict: ${school.name} sudah memiliki laporan aktif kategori ini (${duplicateActive.report_code} — status "${duplicateActive.status}"). Tunggu proses sebelumnya selesai.`,
+          code: "DUPLICATE_ACTIVE_REPORT",
+          existingReportCode: duplicateActive.report_code,
+          existingStatus: duplicateActive.status,
+          error: `${school.name} sudah memiliki laporan aktif pada kategori ini (${duplicateActive.report_code} — status "${duplicateActive.status}"). Tunggu proses sebelumnya selesai.`,
         };
       }
 
@@ -583,7 +697,7 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         reports: [computedReport, ...prev.reports],
       }));
 
-      return { ok: true as const, report: computedReport };
+      return { ok: true, report: computedReport };
     },
     [dataSource, state.schools, state.reports, state.weights]
   );
@@ -595,29 +709,52 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         return { ok: false as const, error: "Laporan tidak ditemukan." };
       }
 
+      const school = state.schools.find((s) => s.id === target.school_id);
+      if (school && input.affected_students > school.student_count) {
+        return {
+          ok: false as const,
+          error: `Siswa terdampak tidak boleh melebihi total siswa sekolah (${school.student_count}).`,
+        };
+      }
+
+      const checklistItems: ChecklistProgressItem[] =
+        target.ai_checklist_json.map((item, idx) => ({
+          item,
+          checked: Boolean(input.checklist_progress_json[idx]),
+        }));
+
+      const roleForTier =
+        input.verification_tier === "korwil_3t" ? "korwil_3t" : "admin_dinas";
+
+      const parsedVerify = verifyReportSchema.safeParse({
+        final_k: input.final_k,
+        final_b: input.final_b,
+        affected_students: input.affected_students,
+        existing_wait_months: input.existing_wait_months,
+        verification_tier: input.verification_tier,
+        checklist_progress_json: checklistItems,
+        officer_notes: input.officer_notes.trim() || null,
+        changed_by_role: roleForTier,
+      });
+
+      if (!parsedVerify.success) {
+        return {
+          ok: false as const,
+          error:
+            parsedVerify.error.issues[0]?.message ??
+            "Validasi payload verifikasi gagal.",
+        };
+      }
+
       if (dataSource === "api") {
         try {
-          const checklistItems: ChecklistProgressItem[] =
-            target.ai_checklist_json.map((item, idx) => ({
-              item,
-              checked: Boolean(input.checklist_progress_json[idx]),
-            }));
-
           const res = await fetch(`/api/reports/${reportId}/verify`, {
             method: "PATCH",
             headers: {
               "Content-Type": "application/json",
-              "X-Scope-Role": "admin_dinas",
+              "X-Scope-Role": roleForTier,
             },
-            body: JSON.stringify({
-              final_k: input.final_k,
-              final_b: input.final_b,
-              affected_students: input.affected_students,
-              existing_wait_months: input.existing_wait_months,
-              verification_tier: input.verification_tier,
-              checklist_progress_json: checklistItems,
-              officer_notes: input.officer_notes.trim() || null,
-            }),
+            body: JSON.stringify(parsedVerify.data),
           });
           const body = (await res.json()) as {
             report?: ReportWithSchool;
@@ -635,6 +772,7 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
             body.report,
             target.status_history
           );
+          setServerKpi(null);
           setState((prev) => ({
             ...prev,
             reports: prev.reports.map((r) =>
@@ -651,14 +789,6 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
                 : "Gagal menghubungi server verifikasi.",
           };
         }
-      }
-
-      const school = state.schools.find((s) => s.id === target.school_id);
-      if (school && input.affected_students > school.student_count) {
-        return {
-          ok: false as const,
-          error: `Siswa terdampak tidak boleh melebihi total siswa sekolah (${school.student_count}).`,
-        };
       }
 
       const nowIso = new Date().toISOString();
@@ -708,6 +838,90 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
     [dataSource, state.reports, state.schools, state.weights]
   );
 
+  const retriageReport = useCallback(
+    async (reportId: string) => {
+      const target = state.reports.find((r) => r.id === reportId);
+      if (!target) {
+        return { ok: false as const, error: "Laporan tidak ditemukan." };
+      }
+
+      if (dataSource === "api") {
+        try {
+          const res = await fetch(`/api/reports/${reportId}/retriage`, {
+            method: "POST",
+            headers: { "X-Scope-Role": "admin_dinas" },
+          });
+          const body = (await res.json()) as {
+            report?: ReportWithSchool;
+            error?: string;
+          };
+
+          if (!res.ok || !body.report) {
+            return {
+              ok: false as const,
+              error: body.error ?? "Gagal menjalankan ulang triase AI.",
+            };
+          }
+
+          const normalized = normalizeBackendReportToUiReport(
+            body.report,
+            target.status_history
+          );
+          setServerKpi(null);
+          setState((prev) => ({
+            ...prev,
+            reports: prev.reports.map((r) =>
+              r.id === reportId ? normalized : r
+            ),
+          }));
+          return { ok: true as const, report: normalized };
+        } catch (err) {
+          return {
+            ok: false as const,
+            error:
+              err instanceof Error
+                ? err.message
+                : "Gagal menghubungi layanan triase AI.",
+          };
+        }
+      }
+
+      const previewAi = createPreviewAiTriage(
+        target.category,
+        target.description,
+        target.photos_json
+      );
+      const nextChecklist =
+        target.ai_checklist_json.length > 0
+          ? target.ai_checklist_json
+          : previewAi.ai_checklist_json;
+      const updatedRaw: Report = {
+        ...target,
+        ai_status: "completed",
+        ai_model_used: "frontend-preview-stub",
+        ai_severity: previewAi.ai_severity,
+        ai_recommended_k: previewAi.ai_recommended_k,
+        ai_recommended_b: previewAi.ai_recommended_b,
+        ai_confidence: previewAi.ai_confidence,
+        ai_hazard_summary: previewAi.ai_hazard_summary,
+        ai_detections_json: previewAi.ai_detections_json,
+        ai_checklist_json: nextChecklist,
+        checklist_progress_json: nextChecklist.map((_, idx) =>
+          Boolean(target.checklist_progress_json[idx])
+        ),
+        ai_needs_manual_review: previewAi.ai_confidence < 0.7,
+        updated_at: new Date().toISOString(),
+      };
+      const computed = recalculateReportScores(updatedRaw, state.weights);
+      setState((prev) => ({
+        ...prev,
+        reports: prev.reports.map((r) => (r.id === reportId ? computed : r)),
+      }));
+      return { ok: true as const, report: computed };
+    },
+    [dataSource, state.reports, state.weights]
+  );
+
   const transitionReportStatus = useCallback(
     async (reportId: string, input: TransitionStatusInput) => {
       const target = state.reports.find((r) => r.id === reportId);
@@ -717,8 +931,12 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
 
       if (dataSource === "api") {
         try {
-          const newDataPhotos = (input.completion_photos ?? []).filter((p) =>
+          const allInputPhotos = input.completion_photos ?? [];
+          const newDataPhotos = allInputPhotos.filter((p) =>
             p.url.startsWith("data:")
+          );
+          const existingRemotePhotos = allInputPhotos.filter(
+            (p) => !p.url.startsWith("data:")
           );
           let res: Response;
 
@@ -727,6 +945,12 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
             fd.append("status", input.to_status);
             if (input.note.trim()) fd.append("note", input.note.trim());
             fd.append("changed_by_role", "admin_dinas");
+            if (existingRemotePhotos.length > 0) {
+              fd.append(
+                "completion_photos_json",
+                JSON.stringify(existingRemotePhotos)
+              );
+            }
             for (let i = 0; i < newDataPhotos.length; i += 1) {
               const file = await dataUrlToUploadFile(
                 newDataPhotos[i].url,
@@ -773,6 +997,7 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
             body.report,
             target.status_history
           );
+          setServerKpi(null);
           setState((prev) => ({
             ...prev,
             reports: prev.reports.map((r) =>
@@ -798,6 +1023,7 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
             "Laporan harus diverifikasi terlebih dahulu (tetapkan nilai final K dan B).",
         };
       }
+
       if (
         input.to_status === "completed" &&
         (!input.completion_photos || input.completion_photos.length === 0) &&
@@ -962,6 +1188,23 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
 
   const updateSchool = useCallback(
     async (schoolId: string, input: UpdateSchoolInput) => {
+      const parsedPatch = patchSchoolSchema.safeParse({
+        student_count: input.student_count,
+        student_count_source: "input_manual",
+        latitude: input.latitude,
+        longitude: input.longitude,
+        is_remote_3t: input.is_remote_3t,
+      });
+
+      if (!parsedPatch.success) {
+        return {
+          ok: false as const,
+          error:
+            parsedPatch.error.issues[0]?.message ??
+            "Validasi pembaruan sekolah gagal.",
+        };
+      }
+
       if (dataSource === "api") {
         try {
           const res = await fetch(`/api/schools/${schoolId}`, {
@@ -970,13 +1213,7 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
               "Content-Type": "application/json",
               "X-Scope-Role": "admin_dinas",
             },
-            body: JSON.stringify({
-              student_count: input.student_count,
-              student_count_source: "input_manual",
-              latitude: input.latitude,
-              longitude: input.longitude,
-              is_remote_3t: input.is_remote_3t,
-            }),
+            body: JSON.stringify(parsedPatch.data),
           });
           const body = (await res.json()) as {
             school?: School;
@@ -989,6 +1226,7 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
             };
           }
           const updatedSchool = body.school;
+          setServerKpi(null);
           setState((prev) => ({
             ...prev,
             schools: prev.schools.map((s) =>
@@ -1011,12 +1249,6 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
       if (!target) {
         return { ok: false as const, error: "Sekolah tidak ditemukan." };
       }
-      if (input.student_count < 1 || input.student_count > 5000) {
-        return {
-          ok: false as const,
-          error: "Jumlah siswa harus antara 1 sampai 5000.",
-        };
-      }
 
       const nowIso = new Date().toISOString();
       setState((prev) => ({
@@ -1034,6 +1266,21 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
               }
             : s
         ),
+        reports: prev.reports.map((r) => {
+          if (r.school_id !== schoolId) return r;
+          const proximity = evaluateSchoolProximity(
+            r.reported_lat,
+            r.reported_lng,
+            input.latitude,
+            input.longitude
+          );
+          return {
+            ...r,
+            distance_from_school_m: proximity.distance_from_school_m,
+            location_verified: proximity.location_verified,
+            needs_field_verification: proximity.needs_field_verification,
+          };
+        }),
       }));
       return { ok: true as const };
     },
@@ -1047,6 +1294,7 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
     }
     const fresh = buildInitialState();
     setState(fresh);
+    setServerKpi(null);
     try {
       window.localStorage.removeItem(STORAGE_KEY);
     } catch {
@@ -1054,14 +1302,28 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
     }
   }, [dataSource, hydrateFromBackend]);
 
+  const kpi = useMemo<KpiSummary>(() => {
+    const localKpi = computeKpiSummary(state.reports, state.schools);
+    if (
+      dataSource === "api" &&
+      serverKpi &&
+      serverKpi.total_reports === state.reports.length
+    ) {
+      return serverKpi;
+    }
+    return localKpi;
+  }, [dataSource, serverKpi, state.reports, state.schools]);
+
   const value = useMemo<ScopeContextValue>(
     () => ({
       ...state,
       hydrated,
       dataSource,
+      kpi,
       setRole,
       submitReport,
       verifyReport,
+      retriageReport,
       transitionReportStatus,
       updateWeights,
       resetWeightsToDefault,
@@ -1072,9 +1334,11 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
       state,
       hydrated,
       dataSource,
+      kpi,
       setRole,
       submitReport,
       verifyReport,
+      retriageReport,
       transitionReportStatus,
       updateWeights,
       resetWeightsToDefault,

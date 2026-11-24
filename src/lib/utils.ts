@@ -30,3 +30,22 @@ export function formatDateShortId(iso: string): string {
     year: "numeric",
   }).format(date);
 }
+
+const ACTOR_ROLE_LABELS: Record<string, string> = {
+  kepala_sekolah: "Kepala Sekolah",
+  admin_dinas: "Admin Dinas",
+  dinas_kabupaten: "Verifikator Dinas",
+  korwil_3t: "Korwil 3T",
+  publik: "Publik",
+  system: "Sistem Default",
+  system_seed: "Sistem Default",
+  system_default: "Sistem Default",
+};
+
+export function formatActorRoleLabel(
+  rawRole: string | null | undefined
+): string {
+  if (!rawRole) return "Sistem";
+  const key = rawRole.trim().toLowerCase();
+  return ACTOR_ROLE_LABELS[key] ?? rawRole;
+}

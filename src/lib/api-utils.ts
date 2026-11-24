@@ -168,6 +168,7 @@ export function hydrateReportWithSchool(
     effective_b: scored.effective_b,
     affected_students: report.affected_students,
     total_waiting_months: scored.total_waiting_months,
+    school_name: school.name,
   });
 
   return {
@@ -202,6 +203,7 @@ export function toPublicReportItem(
     effective_b: report.effective_b,
     affected_students: report.affected_students,
     total_waiting_months: report.total_waiting_months,
+    school_name: report.school.name,
   });
 
   return {
