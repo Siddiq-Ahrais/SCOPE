@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { composeAiHazardSummary, parseAiAnalysisDetail } from "@/lib/ai-analysis";
 import {
   normalizeAiTriagePayload,
+  normalizeCompletionPhotoCheckPayload,
+  runCompletionPhotoAiCheck,
   runMultiPhotoAiTriage,
   type MultiPhotoTriageInput,
 } from "@/lib/ai-triage";
@@ -139,5 +142,152 @@ describe("SCOPE Multi-Photo AI Triage Router (PRD v2.0 FR-03)", () => {
       expect(out3.ai_checklist_json.length).toBeGreaterThanOrEqual(2);
       expect(out3.fallback_errors.length).toBeGreaterThanOrEqual(3);
     }
+  });
+
+  it("uses updated Gemini defaults (gemini-2.5-flash -> gemini-2.0-flash) when env vars are unset", async () => {
+    process.env.GEMINI_API_KEY = "test-gemini-key";
+    delete process.env.GEMINI_PRIMARY_MODEL;
+    delete process.env.GEMINI_FALLBACK_MODEL;
+    delete process.env.GROQ_API_KEY;
+
+    const modelsCalled: string[] = [];
+    const geminiInvoker = vi.fn(async (_key: string, model: string) => {
+      modelsCalled.push(model);
+      if (modelsCalled.length === 1) throw new Error("primary transient error");
+      return sampleValidRaw;
+    });
+
+    const out = await runMultiPhotoAiTriage(sampleInput, { geminiInvoker });
+    expect(modelsCalled).toEqual(["gemini-2.5-flash", "gemini-2.0-flash"]);
+    expect(out.outcome).toBe("completed");
+    expect(out.ai_model_used).toBe("gemini-2.0-flash");
+  });
+
+  it("enforces Dual-Gate rejection for human portrait/selfie (Gate A) and non-facility photos (Gate B)", () => {
+    // Gate A: human subject portrait even when face isn't clearly identifiable (e.g. masked/back-view)
+    const humanSubject = normalizeAiTriagePayload(
+      {
+        contains_identifiable_person: false,
+        contains_human_subject_only: true,
+        flagged_photo_indices: [0],
+        rejection_reason: "Foto #1 berupa potret manusia bermasker, bukan kerusakan atap.",
+      },
+      2,
+      "gemini-2.5-flash"
+    );
+    expect(humanSubject.outcome).toBe("rejected_privacy");
+    if (humanSubject.outcome === "rejected_privacy") {
+      expect(humanSubject.rejection_code).toBe("PRIVACY_HUMAN_SUBJECT");
+      expect(humanSubject.flagged_photo_indices).toEqual([0]);
+      expect(humanSubject.rejection_reason).toContain("Foto #1");
+    }
+
+    // Gate B: non-facility / irrelevant photo
+    const irrelevant = normalizeAiTriagePayload(
+      {
+        contains_identifiable_person: false,
+        contains_human_subject_only: false,
+        is_valid_school_facility_damage: false,
+        matches_reported_category: false,
+        invalid_photo_indices: [1],
+        rejection_reason: "Foto #2 menampilkan halaman kosong/objek acak tanpa kerusakan fasilitas.",
+      },
+      2,
+      "gemini-2.5-flash"
+    );
+    expect(irrelevant.outcome).toBe("rejected_irrelevant");
+    if (irrelevant.outcome === "rejected_irrelevant") {
+      expect(irrelevant.rejection_code).toBe("IRRELEVANT_PHOTO");
+      expect(irrelevant.flagged_photo_indices).toEqual([1]);
+      expect(irrelevant.matches_reported_category).toBe(false);
+    }
+  });
+
+  it("composes and round-trips 5-part structured AI technical commentary without SQL migration", () => {
+    const detailedRaw = {
+      ...sampleValidRaw,
+      analysis_detail: {
+        visual_observation: "Pada Foto #1 dan #2 terlihat rangka kuda-kuda kayu melendut dan plafon jebol.",
+        k_rationale: "Indikasi kerusakan Berat (K=5) merujuk Permen PUPR 22/2018 karena komponen struktural atap terdampak.",
+        safety_risk_b: "Risiko kritis (B=5) berupa potensi reruntuhan material ke area duduk siswa.",
+        interim_mitigation: "Kosongkan ruang kelas terdampak dan pasang garis pembatas sebelum inspeksi Dinas.",
+        visual_limitations: "Bagian dalam kuda-kuda yang tertutup seng tidak terlihat utuh sehingga perlu cek fisik.",
+      },
+      inspection_checklist: [
+        "Periksa pelapukan balok kuda-kuda utama.",
+        "Ukur lendutan gording dan kondisi sambungan baut.",
+        "Pastikan ruang kelas dikosongkan sementara.",
+        "Cek potensi kebocoran yang mengenai jalur kabel lampu.",
+      ],
+    };
+
+    const result = normalizeAiTriagePayload(detailedRaw, 2, "gemini-2.5-flash");
+    expect(result.outcome).toBe("completed");
+    if (result.outcome === "completed") {
+      expect(result.ai_checklist_json).toHaveLength(4);
+      expect(result.ai_analysis_detail).toEqual(detailedRaw.analysis_detail);
+      expect(result.ai_hazard_summary).toContain("[Observasi Visual]");
+      expect(result.ai_hazard_summary).toContain("[Mitigasi Darurat Sementara]");
+
+      const parsedBack = parseAiAnalysisDetail(result.ai_hazard_summary);
+      expect(parsedBack).toEqual(detailedRaw.analysis_detail);
+      expect(composeAiHazardSummary(null, "Ringkasan polos.")).toBe("Ringkasan polos.");
+      expect(parseAiAnalysisDetail("Ringkasan polos lama.")).toBeNull();
+    }
+  });
+
+  it("screens completion photos via runCompletionPhotoAiCheck (approved, privacy, irrelevant, unavailable)", async () => {
+    process.env.GEMINI_API_KEY = "test-gemini-key";
+    delete process.env.GROQ_API_KEY;
+
+    const approved = normalizeCompletionPhotoCheckPayload(
+      {
+        contains_identifiable_person: false,
+        contains_human_subject_only: false,
+        is_valid_school_facility_repair: true,
+        matches_reported_category: true,
+        flagged_photo_indices: [],
+        rejection_reason: null,
+        completion_summary: "Atap dan plafon ruang kelas tampak sudah diganti rapi.",
+      },
+      1,
+      "gemini-2.5-flash"
+    );
+    expect(approved.outcome).toBe("approved");
+
+    const privacy = normalizeCompletionPhotoCheckPayload(
+      {
+        contains_identifiable_person: false,
+        contains_human_subject_only: true,
+        is_valid_school_facility_repair: false,
+        flagged_photo_indices: [0],
+        rejection_reason: "Foto pasca-perbaikan berupa foto selfie.",
+      },
+      1,
+      "gemini-2.5-flash"
+    );
+    expect(privacy.outcome).toBe("rejected_privacy");
+
+    const irrelevant = normalizeCompletionPhotoCheckPayload(
+      {
+        contains_identifiable_person: false,
+        contains_human_subject_only: false,
+        is_valid_school_facility_repair: false,
+        flagged_photo_indices: [0],
+        rejection_reason: "Foto tidak memperlihatkan bangunan sekolah hasil perbaikan.",
+      },
+      1,
+      "gemini-2.5-flash"
+    );
+    expect(irrelevant.outcome).toBe("rejected_irrelevant");
+
+    const unavailable = await runCompletionPhotoAiCheck(
+      {
+        category: "atap",
+        photos: [{ index: 0, mime_type: "image/webp", base64: "AAAA" }],
+      },
+      { geminiInvoker: vi.fn().mockRejectedValue(new Error("API down")) }
+    );
+    expect(unavailable.outcome).toBe("unavailable");
   });
 });

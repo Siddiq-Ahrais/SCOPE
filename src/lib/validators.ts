@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { validateWeights } from "@/lib/scoring";
+import { validateWeights, WEIGHT_CHANGE_REASON_MIN_LENGTH } from "@/lib/scoring";
 import type { PhotoShotType } from "@/lib/types";
 
 export const MIN_PHOTOS_PER_REPORT = 1;
@@ -223,18 +223,25 @@ export const verifyReportSchema = z.object({
   verification_tier: verificationTierSchema.optional(),
   checklist_progress_json: z.array(checklistProgressItemSchema).default([]),
   officer_notes: z.string().trim().max(2000).nullable().optional(),
+  /** @deprecated Ignored by the API; role is derived from the authorized request. */
   changed_by_role: z.string().trim().min(1).max(64).optional(),
 });
 
 export const completionPhotoUrlSchema = z.object({
   index: z.number().int().min(0).max(4),
-  url: z.string().url("URL foto pasca-perbaikan tidak valid."),
+  url: z
+    .string()
+    .url("URL foto pasca-perbaikan tidak valid.")
+    .refine((value) => /^https?:\/\//i.test(value), {
+      message: "URL foto pasca-perbaikan harus menggunakan protokol http atau https.",
+    }),
   size_kb: z.number().int().min(1).max(300),
 });
 
 export const updateReportStatusSchema = z.object({
   status: z.enum(["budgeted", "in_progress", "completed"]),
   note: z.string().trim().max(2000).nullable().optional(),
+  /** @deprecated Ignored by the API; role is derived from the authorized request. */
   changed_by_role: z.string().trim().min(1).max(64).default("admin_dinas"),
   completion_photos_json: z.array(completionPhotoUrlSchema).max(5).optional(),
 });
@@ -245,8 +252,20 @@ export const updateWeightsSchema = z
     w_safety: z.number(),
     w_students: z.number(),
     w_waiting: z.number(),
-    reason: z.string().trim().max(500).nullable().optional(),
+    // Weight governance (Poin 8): every weight change must carry a substantive audit reason
+    reason: z
+      .string({
+        required_error: `Alasan perubahan bobot wajib diisi (minimal ${WEIGHT_CHANGE_REASON_MIN_LENGTH} karakter) untuk jejak audit.`,
+        invalid_type_error: "Alasan perubahan bobot harus berupa teks.",
+      })
+      .trim()
+      .min(
+        WEIGHT_CHANGE_REASON_MIN_LENGTH,
+        `Alasan perubahan bobot minimal ${WEIGHT_CHANGE_REASON_MIN_LENGTH} karakter agar dapat diaudit.`
+      )
+      .max(500, "Alasan perubahan bobot maksimal 500 karakter."),
     updated_by: z.string().trim().min(1).max(64).default("admin_dinas"),
+    /** @deprecated Ignored by the API; role is derived from the authorized request. */
     changed_by_role: z.string().trim().min(1).max(64).default("admin_dinas"),
   })
   .superRefine((data, ctx) => {
@@ -290,10 +309,46 @@ export const aiPrivacyCheckSchema = z.object({
   privacy_rejection_reason: z.string().default(""),
 });
 
+const lenientBool = z.boolean().optional().catch(undefined);
+const lenientIndices = z.array(z.number().int()).catch([]).default([]);
+const lenientText = z.string().nullable().optional().catch(undefined);
+
+/**
+ * Dual-Gate pre-check (Gate A privacy/anti-human + Gate B facility relevance).
+ * Lenient on purpose: evaluated BEFORE the strict triage schema so even partial
+ * provider payloads reject safely (fail-closed for privacy/relevance).
+ */
+export const aiDualGateCheckSchema = z.object({
+  contains_identifiable_person: lenientBool,
+  contains_human_subject_only: lenientBool,
+  human_subject_detected: lenientBool,
+  is_valid_school_facility_damage: lenientBool,
+  matches_reported_category: lenientBool,
+  flagged_photo_indices: lenientIndices,
+  invalid_photo_indices: lenientIndices,
+  privacy_rejection_reason: lenientText,
+  rejection_reason: lenientText,
+});
+
+export type AiDualGateCheckPayload = z.infer<typeof aiDualGateCheckSchema>;
+
+export const aiAnalysisDetailSchema = z.object({
+  visual_observation: z.string().trim().default(""),
+  k_rationale: z.string().trim().default(""),
+  safety_risk_b: z.string().trim().default(""),
+  interim_mitigation: z.string().trim().default(""),
+  visual_limitations: z.string().trim().default(""),
+});
+
 export const aiTriageResponseSchema = z.object({
   contains_identifiable_person: z.boolean(),
+  contains_human_subject_only: z.boolean().default(false),
+  is_valid_school_facility_damage: z.boolean().default(true),
+  matches_reported_category: z.boolean().default(true),
   flagged_photo_indices: z.array(z.number().int()).default([]),
-  privacy_rejection_reason: z.string().default(""),
+  invalid_photo_indices: z.array(z.number().int()).default([]),
+  privacy_rejection_reason: z.string().nullable().default(""),
+  rejection_reason: z.string().nullable().default(null),
   severity_label: z.enum(["Ringan", "Sedang", "Berat"]),
   recommended_k: z.union([z.literal(1), z.literal(3), z.literal(5)]),
   recommended_b: z.union([
@@ -305,11 +360,28 @@ export const aiTriageResponseSchema = z.object({
   ]),
   confidence_score: z.number().min(0).max(1),
   hazard_summary: z.string().trim().min(1),
+  analysis_detail: aiAnalysisDetailSchema.nullable().optional().catch(undefined),
   damage_detections: z.array(aiDetectionSchema).max(8).default([]),
-  inspection_checklist: z.array(z.string().trim().min(1)).min(1).max(3),
+  inspection_checklist: z.array(z.string().trim().min(1)).min(1).max(5),
 });
 
 export type AiTriageResponsePayload = z.infer<typeof aiTriageResponseSchema>;
+
+/** Completion (post-repair) photo AI check payload (PATCH /api/reports/[id]/status). */
+export const aiCompletionCheckResponseSchema = z.object({
+  contains_identifiable_person: z.boolean(),
+  contains_human_subject_only: z.boolean().default(false),
+  human_subject_detected: z.boolean().default(false),
+  is_valid_school_facility_repair: z.boolean(),
+  matches_reported_category: z.boolean().default(true),
+  flagged_photo_indices: z.array(z.number().int()).default([]),
+  rejection_reason: z.string().nullable().default(null),
+  completion_summary: z.string().trim().default(""),
+});
+
+export type AiCompletionCheckResponsePayload = z.infer<
+  typeof aiCompletionCheckResponseSchema
+>;
 
 export const reportsFilterQuerySchema = z.object({
   category: damageCategorySchema.optional(),

@@ -7,6 +7,7 @@ import {
   Check,
   Eraser,
   ImagePlus,
+  Info,
   Minus,
   Paintbrush,
   Plus,
@@ -25,24 +26,97 @@ import { createSampleReportSvgDataUrl } from "@/lib/mock-data";
 import type { ReportPhoto, ShotType } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+interface BrowserFaceDetector {
+  detect: (
+    image: HTMLImageElement | HTMLCanvasElement
+  ) => Promise<Array<{ boundingBox: DOMRectReadOnly }>>;
+}
+
+interface WindowWithFaceDetector extends Window {
+  FaceDetector?: new (options?: {
+    fastMode?: boolean;
+    maxDetectedFaces?: number;
+  }) => BrowserFaceDetector;
+}
+
+/**
+ * Lightweight client-side pre-upload check using browser native FaceDetector API
+ * (when available in Chromium) + basic blank/too-dark canvas variance heuristic.
+ */
+async function runClientSideImageScreen(
+  img: HTMLImageElement
+): Promise<{ detectedFaceCount: number; isLowSignalDarkOrBlank: boolean }> {
+  let detectedFaceCount = 0;
+  let isLowSignalDarkOrBlank = false;
+
+  try {
+    if (typeof window !== "undefined") {
+      const ctor = (window as WindowWithFaceDetector).FaceDetector;
+      if (typeof ctor === "function") {
+        const detector = new ctor({ fastMode: true, maxDetectedFaces: 5 });
+        const faces = await detector.detect(img);
+        detectedFaceCount = Array.isArray(faces) ? faces.length : 0;
+      }
+    }
+  } catch {
+    // Graceful ignore when browser FaceDetector is unsupported or unavailable
+  }
+
+  try {
+    const sampleCanvas = document.createElement("canvas");
+    sampleCanvas.width = 48;
+    sampleCanvas.height = 48;
+    const ctx = sampleCanvas.getContext("2d");
+    if (ctx) {
+      ctx.drawImage(img, 0, 0, 48, 48);
+      const data = ctx.getImageData(0, 0, 48, 48).data;
+      let sum = 0;
+      let sumSq = 0;
+      const count = 48 * 48;
+      for (let i = 0; i < data.length; i += 4) {
+        const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        sum += lum;
+        sumSq += lum * lum;
+      }
+      const mean = sum / count;
+      const variance = sumSq / count - mean * mean;
+      if (variance < 16 || mean < 10) {
+        isLowSignalDarkOrBlank = true;
+      }
+    }
+  } catch {
+    // Ignore tainted canvas
+  }
+
+  return { detectedFaceCount, isLowSignalDarkOrBlank };
+}
+
 export interface PhotoPrivacyEditorProps {
   photos: ReportPhoto[];
   onChange: (photos: ReportPhoto[]) => void;
   schoolName?: string;
+  mode?: "damage" | "completion";
+  dataSource?: "api" | "demo";
   flaggedIndices?: number[];
+  flaggedReasonLabel?: string;
   onClearFlaggedIndex?: (idx: number) => void;
   openBlurRequest?: { index: number; nonce: number } | null;
 }
 
+const MIN_BLUR_STROKES = 3;
+
 /**
- * Replicates 21st.dev File Upload (Multiple Images) (@anubra266) + FileUpload (@arunjdass)
- * + Dialog (@efferd) for 3-layer photo privacy protection & <= 200 KB client compression.
+ * Multi-image evidence uploader with <= 200 KB client compression, native FaceDetector
+ * pre-screening (when supported), HTML5 Canvas face-blur editor, and Dual-Gate honesty notices.
  */
 export function PhotoPrivacyEditor({
   photos,
   onChange,
   schoolName = "SD NEGERI",
+  mode = "damage",
+  dataSource = "demo",
   flaggedIndices = [],
+  flaggedReasonLabel = "Perlu Perbaikan",
   onClearFlaggedIndex,
   openBlurRequest,
 }: PhotoPrivacyEditorProps) {
@@ -50,13 +124,17 @@ export function PhotoPrivacyEditor({
   const [compressing, setCompressing] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [clientFaceIndices, setClientFaceIndices] = useState<number[]>([]);
+  const [clientQualityNotices, setClientQualityNotices] = useState<string[]>(
+    []
+  );
 
   // Canvas manual face-blur editor modal state
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isDrawing, setIsDrawing] = useState(false);
   const [brushRadius, setBrushRadius] = useState(28);
-  const [hasAppliedBlurInModal, setHasAppliedBlurInModal] = useState(false);
+  const [blurStrokeCount, setBlurStrokeCount] = useState(0);
   const [canvasResetTick, setCanvasResetTick] = useState(0);
 
   useEffect(() => {
@@ -88,15 +166,34 @@ export function PhotoPrivacyEditor({
     try {
       const selected = files.slice(0, remainingSlots);
       const nextAdded: ReportPhoto[] = [];
+      const newClientFaceFlags: number[] = [];
+      const newQualityWarnings: string[] = [];
 
       for (const file of selected) {
         if (!file.type.startsWith("image/")) {
-          throw new Error(`Berkas "${file.name}" bukan format gambar yang didukung.`);
+          throw new Error(
+            `Berkas "${file.name}" bukan format gambar yang didukung.`
+          );
         }
         const originalKb = Math.max(1, Math.round(file.size / 1024));
         const img = await loadFileToImage(file);
+        const screen = await runClientSideImageScreen(img);
         const compressed = await compressSourceToTargetKb(img, originalKb);
         const idx = photos.length + nextAdded.length;
+
+        if (screen.detectedFaceCount > 0) {
+          newClientFaceFlags.push(idx);
+        }
+        if (screen.isLowSignalDarkOrBlank) {
+          newQualityWarnings.push(
+            `Foto #${idx + 1} tampak terlalu gelap atau polos. Pastikan objek ${
+              mode === "completion"
+                ? "hasil perbaikan sekolah"
+                : "kerusakan fasilitas sekolah"
+            } terlihat jelas.`
+          );
+        }
+
         nextAdded.push({
           index: idx,
           url: compressed.dataUrl,
@@ -105,6 +202,17 @@ export function PhotoPrivacyEditor({
           shot_type: idx === 0 ? "wide_shot" : "damage_detail",
           has_blur_applied: false,
         });
+      }
+
+      if (newClientFaceFlags.length > 0) {
+        setClientFaceIndices((prev) =>
+          Array.from(new Set([...prev, ...newClientFaceFlags]))
+        );
+      }
+      if (newQualityWarnings.length > 0) {
+        setClientQualityNotices(newQualityWarnings);
+      } else {
+        setClientQualityNotices([]);
       }
 
       onChange(reindexPhotos([...photos, ...nextAdded]));
@@ -135,6 +243,8 @@ export function PhotoPrivacyEditor({
 
   const handleAddSamplePhotos = () => {
     setErrorMsg(null);
+    setClientFaceIndices([]);
+    setClientQualityNotices([]);
     const wide: ReportPhoto = {
       index: 0,
       url: createSampleReportSvgDataUrl(schoolName, "wide"),
@@ -157,6 +267,9 @@ export function PhotoPrivacyEditor({
   const handleRemove = (idx: number) => {
     const next = photos.filter((_, i) => i !== idx);
     onClearFlaggedIndex?.(idx);
+    setClientFaceIndices((prev) =>
+      prev.filter((i) => i !== idx).map((i) => (i > idx ? i - 1 : i))
+    );
     onChange(reindexPhotos(next));
   };
 
@@ -176,7 +289,7 @@ export function PhotoPrivacyEditor({
       if (!ctx) return;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      setHasAppliedBlurInModal(false);
+      setBlurStrokeCount(0);
     };
     img.src = target.url;
   }, [editingIndex, photos, canvasResetTick]);
@@ -218,8 +331,10 @@ export function PhotoPrivacyEditor({
         }
       }
     }
-    setHasAppliedBlurInModal(true);
+    setBlurStrokeCount((c) => c + 1);
   };
+
+  const hasMeaningfulBlur = blurStrokeCount >= MIN_BLUR_STROKES;
 
   const handleSaveBlurredPhoto = async () => {
     if (editingIndex === null || !canvasRef.current) return;
@@ -238,13 +353,14 @@ export function PhotoPrivacyEditor({
               ...p,
               url: compressed.dataUrl,
               size_kb: compressed.sizeKb,
-              has_blur_applied: p.has_blur_applied || hasAppliedBlurInModal,
+              has_blur_applied: p.has_blur_applied || hasMeaningfulBlur,
             }
           : p
       );
       onChange(updated);
-      if (hasAppliedBlurInModal) {
+      if (hasMeaningfulBlur) {
         onClearFlaggedIndex?.(editingIndex);
+        setClientFaceIndices((prev) => prev.filter((i) => i !== editingIndex));
       }
       setEditingIndex(null);
     } finally {
@@ -259,7 +375,9 @@ export function PhotoPrivacyEditor({
   );
   const savingsPct =
     totalOriginalKb > totalCompressedKb
-      ? Math.round(((totalOriginalKb - totalCompressedKb) / totalOriginalKb) * 100)
+      ? Math.round(
+          ((totalOriginalKb - totalCompressedKb) / totalOriginalKb) * 100
+        )
       : 0;
   const anyOverTarget = photos.some((p) => p.size_kb > TARGET_IMAGE_MAX_KB);
 
@@ -267,26 +385,68 @@ export function PhotoPrivacyEditor({
     <div className="space-y-3.5">
       {/* Guided Composition Strip */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="rounded-md bg-[#eaf4f2] px-2.5 py-1 font-semibold text-[#134e4a] ring-1 ring-[#b6d8d2]">
-            Foto #1 Wajib: Tampak Depan / Papan Nama
-          </span>
-          <span className="rounded-md bg-[#f1efe8] px-2.5 py-1 font-medium text-[#535853] ring-1 ring-[#e2dfd6]">
-            Foto #2–#5: Detail Titik Kerusakan
-          </span>
-        </div>
+        {mode === "completion" ? (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="rounded-md bg-[#edf7f1] px-2.5 py-1 font-semibold text-[#1b603b] ring-1 ring-[#b8dfc6]">
+              Foto #1–#5: Bukti Kondisi Pasca-Perbaikan (≤ {TARGET_IMAGE_MAX_KB}{" "}
+              KB + Sensor Wajah)
+            </span>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="rounded-md bg-[#eaf4f2] px-2.5 py-1 font-semibold text-[#134e4a] ring-1 ring-[#b6d8d2]">
+              Foto #1 Wajib: Tampak Depan / Papan Nama
+            </span>
+            <span className="rounded-md bg-[#f1efe8] px-2.5 py-1 font-medium text-[#535853] ring-1 ring-[#e2dfd6]">
+              Foto #2–#5: Detail Titik Kerusakan
+            </span>
+          </div>
+        )}
 
-        <button
-          type="button"
-          onClick={handleAddSamplePhotos}
-          className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[#cfc9bc] bg-[#faf9f5] px-3 py-1.5 text-xs font-semibold text-[#535853] transition-colors hover:bg-[#f1efe8] hover:text-[#1a1c19]"
-        >
-          <ImagePlus className="h-3.5 w-3.5 text-[#134e4a]" />
-          Muat 2 Foto Contoh
-        </button>
+        {mode === "damage" && dataSource === "demo" && (
+          <button
+            type="button"
+            onClick={handleAddSamplePhotos}
+            className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[#cfc9bc] bg-[#faf9f5] px-3 py-1.5 text-xs font-semibold text-[#535853] transition-colors hover:bg-[#f1efe8] hover:text-[#1a1c19]"
+          >
+            <ImagePlus className="h-3.5 w-3.5 text-[#134e4a]" />
+            Muat 2 Foto Contoh
+          </button>
+        )}
       </div>
 
-      {/* Native Multi-Image Dropzone with tactile drag elevation */}
+      {/* Honest Dual-Gate Screening Banner */}
+      <div className="flex items-start gap-2 rounded-lg border border-[#e7e4dc] bg-[#faf9f5] px-3 py-2 text-[11px] leading-relaxed text-[#535853]">
+        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#134e4a]" />
+        {dataSource === "api" ? (
+          <span>
+            <strong className="text-[#1a1c19]">
+              Penyaringan Ganda VLM Aktif:
+            </strong>{" "}
+            Server otomatis menolak (<code className="font-mono">HTTP 422</code>
+            ) foto yang menampilkan wajah belum disensor, potret/selfie manusia,
+            maupun objek di luar{" "}
+            {mode === "completion"
+              ? "hasil perbaikan fasilitas sekolah"
+              : "kerusakan fasilitas sekolah"}
+            .
+          </span>
+        ) : (
+          <span>
+            <strong className="text-[#1a1c19]">
+              Catatan Mode Simulasi Lokal:
+            </strong>{" "}
+            Pemindaian VLM cloud (penolakan otomatis{" "}
+            <code className="font-mono">HTTP 422</code> foto manusia/non-sarpras)
+            aktif penuh saat <code className="font-mono">GEMINI_API_KEY</code> &amp;
+            server terhubung. Pada mode lokal, sistem menjalankan pra-cek wajah
+            peramban (jika didukung), tidak membuat kotak deteksi fiktif, dan
+            menahan foto di antrean Telaah Manual petugas.
+          </span>
+        )}
+      </div>
+
+      {/* Native Multi-Image Dropzone */}
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -317,11 +477,13 @@ export function PhotoPrivacyEditor({
             </span>
             <div className="text-xs leading-relaxed">
               <div className="font-semibold text-[#1a1c19]">
-                Ketuk untuk memotret atau seret foto ke kotak ini
+                {mode === "completion"
+                  ? "Unggah atau seret foto hasil perbaikan lapangan"
+                  : "Ketuk untuk memotret atau seret foto ke kotak ini"}
               </div>
               <p className="text-[#646964]">
                 Otomatis dikompresi ke target ≤ {TARGET_IMAGE_MAX_KB} KB/foto
-                (maks. 1280px) agar hemat kuota 3G.
+                (maks. 1280px) dan dilengkapi kuas sensor wajah lokal.
               </p>
             </div>
           </div>
@@ -330,13 +492,15 @@ export function PhotoPrivacyEditor({
             type="button"
             disabled={compressing || photos.length >= 5}
             onClick={() => fileInputRef.current?.click()}
-            className="scope-press inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#134e4a] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0e3b38] disabled:cursor-not-allowed disabled:opacity-50"
+            className="scope-press inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#134e4a] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0e3b38] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Camera className="h-4 w-4" />
             {compressing
               ? "Mengompresi foto..."
               : photos.length === 0
-                ? "Ambil atau Pilih Foto"
+                ? mode === "completion"
+                  ? "Pilih Foto Selesai"
+                  : "Ambil atau Pilih Foto"
                 : `Tambah Foto (${photos.length}/5)`}
           </button>
         </div>
@@ -369,6 +533,28 @@ export function PhotoPrivacyEditor({
         )}
       </div>
 
+      {clientFaceIndices.length > 0 && (
+        <CivicAlert
+          variant="warning"
+          title={`Pra-Cek Lokal Mendeteksi Indikasi Wajah pada Foto #${clientFaceIndices.map((i) => i + 1).join(", #")}`}
+        >
+          Jika foto menampilkan wajah siswa/guru di latar, gunakan tombol{" "}
+          <strong>Sensor Wajah</strong> terlebih dahulu. Jika subjek utama foto
+          adalah manusia (potret/selfie), harap hapus dan ganti dengan foto
+          fasilitas sekolah.
+        </CivicAlert>
+      )}
+
+      {clientQualityNotices.length > 0 && (
+        <CivicAlert variant="warning" title="Peringatan Kejernihan Foto">
+          <ul className="list-disc space-y-0.5 pl-4">
+            {clientQualityNotices.map((msg) => (
+              <li key={msg}>{msg}</li>
+            ))}
+          </ul>
+        </CivicAlert>
+      )}
+
       {errorMsg && (
         <CivicAlert variant="error" title="Gagal memproses berkas foto">
           {errorMsg}
@@ -379,15 +565,18 @@ export function PhotoPrivacyEditor({
       {photos.length > 0 && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {photos.map((photo, idx) => {
-            const isFlagged = flaggedIndices.includes(idx);
+            const isServerFlagged = flaggedIndices.includes(idx);
+            const isLocalFaceFlagged = clientFaceIndices.includes(idx);
             return (
               <div
                 key={`${photo.index}-${idx}`}
                 className={cn(
                   "overflow-hidden rounded-xl border bg-white transition-all",
-                  isFlagged
+                  isServerFlagged
                     ? "border-[#9f1d22] ring-2 ring-[#efcaca]"
-                    : "border-[#e2dfd6]"
+                    : isLocalFaceFlagged
+                      ? "border-[#8f510d] ring-2 ring-[#eed39d]"
+                      : "border-[#e2dfd6]"
                 )}
               >
                 <div className="relative aspect-[10/7] bg-[#181a18]">
@@ -401,21 +590,30 @@ export function PhotoPrivacyEditor({
                   <span
                     className={cn(
                       "absolute top-2 left-2 rounded-md px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide tabular-nums",
-                      photo.shot_type === "wide_shot"
-                        ? "bg-[#134e4a] text-white"
-                        : "bg-[#181a18]/85 text-[#f6f5f0]"
+                      mode === "completion"
+                        ? "bg-[#1b603b] text-white"
+                        : photo.shot_type === "wide_shot"
+                          ? "bg-[#134e4a] text-white"
+                          : "bg-[#181a18]/85 text-[#f6f5f0]"
                     )}
                   >
                     #{idx + 1}{" "}
-                    {photo.shot_type === "wide_shot"
-                      ? "Tampak Depan"
-                      : "Detail"}
+                    {mode === "completion"
+                      ? "Bukti Selesai"
+                      : photo.shot_type === "wide_shot"
+                        ? "Tampak Depan"
+                        : "Detail"}
                   </span>
 
-                  {isFlagged ? (
+                  {isServerFlagged ? (
                     <span className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-md bg-[#9f1d22] px-2 py-0.5 text-[10px] font-semibold text-white shadow-xs">
                       <AlertTriangle className="h-3 w-3" />
-                      Wajah Terdeteksi
+                      {flaggedReasonLabel}
+                    </span>
+                  ) : isLocalFaceFlagged ? (
+                    <span className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-md bg-[#8f510d] px-2 py-0.5 text-[10px] font-semibold text-white shadow-xs">
+                      <AlertTriangle className="h-3 w-3" />
+                      Wajah (Pra-Cek)
                     </span>
                   ) : (
                     photo.has_blur_applied && (
@@ -437,7 +635,7 @@ export function PhotoPrivacyEditor({
                       onClick={() => setEditingIndex(idx)}
                       className={cn(
                         "inline-flex min-h-8 items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors",
-                        isFlagged
+                        isServerFlagged || isLocalFaceFlagged
                           ? "border-[#9f1d22] bg-[#9f1d22] text-white hover:bg-[#7d171b]"
                           : "border-[#cfc9bc] bg-white text-[#1a1c19] hover:bg-[#f1efe8]"
                       )}
@@ -445,7 +643,9 @@ export function PhotoPrivacyEditor({
                       <Paintbrush
                         className={cn(
                           "h-3 w-3",
-                          isFlagged ? "text-white" : "text-[#134e4a]"
+                          isServerFlagged || isLocalFaceFlagged
+                            ? "text-white"
+                            : "text-[#134e4a]"
                         )}
                       />
                       Sensor Wajah
@@ -467,7 +667,7 @@ export function PhotoPrivacyEditor({
         </div>
       )}
 
-      {/* Layer-1 HTML5 Canvas Face-Blur Modal (@efferd Dialog) */}
+      {/* Layer-1 HTML5 Canvas Face-Blur Modal */}
       <CivicDialog
         open={editingIndex !== null}
         onClose={() => setEditingIndex(null)}
@@ -475,7 +675,7 @@ export function PhotoPrivacyEditor({
         preventClose={compressing}
         icon={<Paintbrush className="h-5 w-5" />}
         title={`Sensor Wajah pada Foto #${(editingIndex ?? 0) + 1}`}
-        subtitle="Usapkan jari atau kursor di atas wajah siswa/guru agar disamarkan permanen sebelum foto keluar dari perangkat Anda."
+        subtitle="Usapkan jari atau kursor menyeluruh di atas area wajah siswa/guru agar disamarkan permanen sebelum foto keluar dari perangkat Anda."
         footer={
           <>
             <button
@@ -497,9 +697,14 @@ export function PhotoPrivacyEditor({
             </button>
             <button
               type="button"
-              disabled={compressing}
+              disabled={compressing || !hasMeaningfulBlur}
+              title={
+                !hasMeaningfulBlur
+                  ? "Usapkan kuas pada area wajah terlebih dahulu"
+                  : undefined
+              }
               onClick={handleSaveBlurredPhoto}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#134e4a] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0e3b38] disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#134e4a] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0e3b38] disabled:cursor-not-allowed disabled:bg-[#cfc9bc]"
             >
               <Check className="h-4 w-4" />
               {compressing ? "Menyimpan..." : "Simpan Hasil Sensor"}
@@ -561,7 +766,9 @@ export function PhotoPrivacyEditor({
 
             <span className="inline-flex items-center gap-1 rounded-md bg-[#edf7f1] px-2 py-0.5 text-[11px] font-semibold text-[#1b603b] ring-1 ring-[#b8dfc6]">
               <ShieldCheck className="h-3 w-3" />
-              Diproses 100% di perangkat Anda
+              {hasMeaningfulBlur
+                ? "Sensor siap disimpan"
+                : "Usapkan kuas di area wajah"}
             </span>
           </div>
 

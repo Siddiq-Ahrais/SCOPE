@@ -3,6 +3,7 @@ import type {
   School,
   WeightHistoryEntry,
 } from "./types";
+import { composeAiHazardSummary } from "./ai-analysis";
 import { DEFAULT_PRIORITY_WEIGHTS, recalculateReportScores } from "./scoring";
 
 function svgDataUrl(svgBody: string): string {
@@ -228,13 +229,26 @@ const RAW_SEED_REPORTS: Report[] = [
     needs_field_verification: false,
     verification_tier: "dinas_kabupaten",
     ai_status: "completed",
-    ai_model_used: "gemini-3.8-flash",
+    ai_model_used: "gemini-2.5-flash",
     ai_severity: "Berat",
     ai_recommended_k: 5,
     ai_recommended_b: 5,
     ai_confidence: 0.93,
-    ai_hazard_summary:
-      "Terlihat rangka atap kayu melendut ekstrem dan plafon jebol cukup luas pada ruang belajar yang berisiko ambruk langsung.",
+    ai_hazard_summary: composeAiHazardSummary(
+      {
+        visual_observation:
+          "Pada Foto #1 (tampak depan) terlihat bukaan genteng dan reng yang melorot di bagian tengah fasad, sedangkan Foto #2 (detail ruang kelas) memperlihatkan balok kuda-kuda kayu melendut ekstrem disertai lubang plafon jebol di atas area duduk siswa serta rembesan lembap memanjang pada dinding penyangga.",
+        k_rationale:
+          "Kerusakan mencakup elemen struktural penopang atap (kuda-kuda/gording) dan penutup plafon dalam luasan masif, sehingga selaras dengan indikasi Kerusakan Berat (K = 5, >45%) menurut kategori visual Permen PUPR No. 22/PRT/M/2018.",
+        safety_risk_b:
+          "Deformasi rangka kayu yang menahan beban genteng di atas ruang belajar aktif menimbulkan ancaman keruntuhan mendadak sewaktu-waktu, terutama saat hujan lebat atau angin kencang (indikasi kritis B = 5).",
+        interim_mitigation:
+          "Segera kosongkan ruang kelas 4 dan 5, pasang garis pembatas di selasar depan, dan pindahkan sementara kegiatan belajar ke perpustakaan atau sistem shift hingga tim teknis Dinas melakukan pembongkaran aman.",
+        visual_limitations:
+          "Keyakinan visual tinggi (93%) untuk kondisi plafon terbuka, namun sambungan baut kuda-kuda di balik genteng dan tingkat kelapukan rayap di bagian dalam balok tetap wajib diperiksa fisik secara langsung oleh petugas.",
+      },
+      "Kerusakan berat pada rangka atap dan plafon ruang kelas dengan risiko runtuh langsung."
+    ),
     ai_detections_json: [
       {
         photo_index: 0,
@@ -262,9 +276,10 @@ const RAW_SEED_REPORTS: Report[] = [
       },
     ],
     ai_checklist_json: [
-      "Periksa kondisi kuda-kuda utama dan sambungan kayu penyangga dari potensi patah mendadak.",
-      "Pastikan ruang kelas dikosongkan sementara bila terjadi hujan lebat atau angin kencang.",
-      "Ukur bentangan area plafon yang terlepas untuk estimasi penggantian rangka.",
+      "Periksa kondisi kuda-kuda utama, gording, dan sambungan kayu penyangga dari potensi patah mendadak.",
+      "Pastikan ruang kelas 4 dan 5 telah dikosongkan sementara serta dipasangi pembatas akses siswa.",
+      "Ukur bentangan area atap dan plafon yang terlepas untuk estimasi volume penggantian rangka.",
+      "Cek kondisi instalasi kabel lampu di atas plafon untuk memastikan tidak terjadi korsleting akibat rembesan.",
     ],
     ai_needs_manual_review: false,
     final_k: 5,
@@ -274,7 +289,7 @@ const RAW_SEED_REPORTS: Report[] = [
     priority_score: 4.7,
     is_safety_fast_track: true,
     ai_officer_agreed: true,
-    checklist_progress_json: [true, true, true],
+    checklist_progress_json: [true, true, true, true],
     officer_notes:
       "Hasil pengecekan lapangan mengonfirmasi kondisi kritis. Kelas 4B dipindah sementara ke perpustakaan sambil menunggu perbaikan darurat.",
     status: "in_progress",
@@ -355,13 +370,26 @@ const RAW_SEED_REPORTS: Report[] = [
     needs_field_verification: true,
     verification_tier: "korwil_3t",
     ai_status: "completed",
-    ai_model_used: "gemini-3.8-flash",
+    ai_model_used: "gemini-2.5-flash",
     ai_severity: "Berat",
     ai_recommended_k: 5,
     ai_recommended_b: 4,
     ai_confidence: 0.87,
-    ai_hazard_summary:
-      "Kerusakan berat pada penutup atap dan rangka kayu berpotensi menjatuhkan material saat jam belajar.",
+    ai_hazard_summary: composeAiHazardSummary(
+      {
+        visual_observation:
+          "Foto #1 (tampak depan SDN Budiasih) menampilkan celah terbuka pada bidang atap utama, dan Foto #2 (detail ruang kelas 1–2) menunjukkan rangka kayu yang melengkung disertai lubang plafon cukup lebar di atas bangku siswa.",
+        k_rationale:
+          "Terdapat indikasi kerusakan struktural pada penopang atap dan penutup plafon yang mengganggu fungsi ruang belajar secara menyeluruh, sesuai kategori Kerusakan Berat (K = 5) pada rujukan visual Permen PUPR No. 22/PRT/M/2018.",
+        safety_risk_b:
+          "Reng dan papan plafon yang lapuk berisiko tinggi terlepas dan mencederai siswa kelas rendah dalam waktu dekat apabila terbebani air hujan deras atau hembusan angin pegunungan (indikasi B = 4).",
+        interim_mitigation:
+          "Pindahkan sementara bangku siswa menjauh dari zona bawah plafon terbuka, pasang terpal darurat bila memungkinkan tanpa naik ke rangka rapuh, dan hentikan penggunaan ruang saat hujan deras.",
+        visual_limitations:
+          "Karena koordinat laporan dikirim dari titik sinyal balai desa (1,24 km), Korwil Kecamatan Naringgul wajib mencocokkan fisik papan nama pada Foto #1 serta memeriksa kelembapan balok ring atas secara langsung.",
+      },
+      "Kerusakan berat pada penutup atap dan rangka kayu berpotensi menjatuhkan material saat jam belajar."
+    ),
     ai_detections_json: [
       {
         photo_index: 1,
@@ -373,8 +401,9 @@ const RAW_SEED_REPORTS: Report[] = [
       },
     ],
     ai_checklist_json: [
-      "Konfirmasi foto papan nama dan ruang kelas melalui Korwil Kecamatan Naringgul.",
-      "Periksa kestabilan reng dan kaso kayu sebelum hujan sore.",
+      "Konfirmasi kecocokan bangunan dan papan nama SDN Budiasih melalui kunjungan Korwil Kec. Naringgul.",
+      "Periksa kestabilan kaso, reng, dan balok penyangga dari pelapukan akibat rembesan hujan.",
+      "Pastikan pengaturan ruang belajar sementara yang aman bagi 25 siswa kelas 1–2.",
     ],
     ai_needs_manual_review: false,
     final_k: 5,
@@ -384,7 +413,7 @@ const RAW_SEED_REPORTS: Report[] = [
     priority_score: 3.45,
     is_safety_fast_track: false,
     ai_officer_agreed: true,
-    checklist_progress_json: [true, true],
+    checklist_progress_json: [true, true, true],
     officer_notes:
       "Diverifikasi Lapis 1 oleh Korwil Kec. Naringgul (jalur 3T). Jarak 1,24 km wajar karena titik sinyal berada di jalan kecamatan.",
     status: "verified",
@@ -440,17 +469,31 @@ const RAW_SEED_REPORTS: Report[] = [
     needs_field_verification: false,
     verification_tier: "dinas_kabupaten",
     ai_status: "completed",
-    ai_model_used: "gemini-3.5-flash-lite",
+    ai_model_used: "gemini-2.0-flash",
     ai_severity: "Ringan",
     ai_recommended_k: 1,
     ai_recommended_b: 1,
     ai_confidence: 0.89,
-    ai_hazard_summary:
-      "Kerusakan minor pada area sudut plafon tanpa tanda pelapukan rangka struktural.",
+    ai_hazard_summary: composeAiHazardSummary(
+      {
+        visual_observation:
+          "Foto #1 (tampak depan SDN Ibu Dewi 1) memperlihatkan profil atap dan dinding utama masih lurus serta utuh tanpa bukaan besar, selaras dengan uraian rembesan ringan lokal pada satu sudut ruang UKS.",
+        k_rationale:
+          "Tidak ditemukan tanda deformasi komponen struktural maupun kerusakan luas; kondisi terbatas pada elemen non-struktural minor sehingga sesuai dengan Kerusakan Ringan (K = 1, <=30%) mengacu Permen PUPR No. 22/PRT/M/2018.",
+        safety_risk_b:
+          "Dampak terbatas pada gangguan kenyamanan ringan di ruang UKS saat hujan tanpa ancaman cedera fisik maupun gangguan struktur (indikasi B = 1).",
+        interim_mitigation:
+          "Letakkan wadah penampung tetesan di sudut ruangan, bersihkan talang air dari tumpukan daun, dan rapikan susunan genteng bergeser menggunakan dana pemeliharaan rutin sekolah.",
+        visual_limitations:
+          "Hanya tersedia 1 foto tampak luar tanpa foto detail sudut plafon bagian dalam ruang UKS; petugas tetap disarankan memeriksa kondisi reng di balik genteng sudut saat kunjungan berkala.",
+      },
+      "Kerusakan minor pada area sudut plafon tanpa tanda pelapukan rangka struktural."
+    ),
     ai_detections_json: [],
     ai_checklist_json: [
-      "Periksa genteng bergeser di atas sudut ruang UKS.",
-      "Bersihkan talang air yang tersumbat daun.",
+      "Periksa posisi genteng bergeser di atas sudut ruang UKS saat cuaca cerah.",
+      "Bersihkan talang air dan saluran pembuangan atap dari sumbatan daun.",
+      "Verifikasi bahwa tidak ada rembesan yang merambat ke titik lampu ruang UKS.",
     ],
     ai_needs_manual_review: false,
     final_k: 1,
@@ -460,7 +503,7 @@ const RAW_SEED_REPORTS: Report[] = [
     priority_score: 1.0,
     is_safety_fast_track: false,
     ai_officer_agreed: true,
-    checklist_progress_json: [true, false],
+    checklist_progress_json: [true, false, true],
     officer_notes:
       "Contoh anti-bias ukuran sekolah: walau total siswa 420, kerusakan hanya di 1 ruang UKS (28 siswa -> D=1) dan ringan, sehingga skor tetap rendah.",
     status: "verified",
@@ -527,13 +570,26 @@ const RAW_SEED_REPORTS: Report[] = [
     needs_field_verification: false,
     verification_tier: "dinas_kabupaten",
     ai_status: "completed",
-    ai_model_used: "gemini-3.8-flash",
+    ai_model_used: "gemini-2.5-flash",
     ai_severity: "Sedang",
     ai_recommended_k: 3,
     ai_recommended_b: 3,
     ai_confidence: 0.91,
-    ai_hazard_summary:
-      "Kebocoran pipa vertikal dan genangan di lantai toilet mengganggu fungsi sanitasi dasar dan berisiko licin.",
+    ai_hazard_summary: composeAiHazardSummary(
+      {
+        visual_observation:
+          "Foto #1 menampilkan bangunan utama SDN Dipawangi dalam kondisi struktur baik, sedangkan Foto #2 (detail sanitasi) menunjukkan kebocoran aktif pada pipa vertikal distribusi air, keretakan memanjang pada keramik dinding, dan genangan air yang meluas di lantai toilet.",
+        k_rationale:
+          "Kerusakan memengaruhi utilitas sanitasi bersama serta komponen non-struktural dinding dan lantai dalam cakupan menengah, sesuai kategori Kerusakan Sedang (K = 3, >30–45%) merujuk Permen PUPR No. 22/PRT/M/2018.",
+        safety_risk_b:
+          "Genangan air terus-menerus pada lantai keramik menimbulkan risiko terpeleset bagi 95 siswa pengguna sekaligus menurunkan kualitas higiene dan fungsi sanitasi dasar sekolah (indikasi B = 3).",
+        interim_mitigation:
+          "Tutup sementara katup cabang pipa yang pecah, beri keset anti-selip atau tanda lantai licin di selasar kamar mandi, dan alihkan penggunaan siswa ke bilik toilet yang masih kering.",
+        visual_limitations:
+          "Foto tidak memperlihatkan kondisi pipa tanam di bawah lantai maupun kapasitas saluran menuju septic tank sehingga pemeriksaan tekanan air dan kemiringan drainase wajib dilakukan langsung di lokasi.",
+      },
+      "Kebocoran pipa vertikal dan genangan di lantai toilet mengganggu fungsi sanitasi dasar dan berisiko licin."
+    ),
     ai_detections_json: [
       {
         photo_index: 1,
@@ -553,8 +609,9 @@ const RAW_SEED_REPORTS: Report[] = [
       },
     ],
     ai_checklist_json: [
-      "Periksa titik sambungan pipa PVC utama ke tangki air.",
-      "Evaluasi kemiringan drainase lantai toilet.",
+      "Periksa titik sambungan pipa PVC utama ke tangki air serta katup penutup cabang.",
+      "Evaluasi kemiringan drainase lantai toilet dan kelancaran saluran pembuangan.",
+      "Cek kondisi plesteran di balik keramik dinding retak dari potensi rembesan lanjutan.",
     ],
     ai_needs_manual_review: false,
     final_k: 3,
@@ -564,7 +621,7 @@ const RAW_SEED_REPORTS: Report[] = [
     priority_score: 3.0,
     is_safety_fast_track: false,
     ai_officer_agreed: true,
-    checklist_progress_json: [true, true],
+    checklist_progress_json: [true, true, true],
     officer_notes: "Pipa dan keramik telah diperbaiki dan diuji fungsi alirannya.",
     status: "completed",
     created_at: "2026-10-18T02:00:00.000Z",
@@ -651,13 +708,26 @@ const RAW_SEED_REPORTS: Report[] = [
     needs_field_verification: false,
     verification_tier: null,
     ai_status: "completed",
-    ai_model_used: "gemini-3.8-flash",
+    ai_model_used: "gemini-2.5-flash",
     ai_severity: "Berat",
     ai_recommended_k: 5,
     ai_recommended_b: 5,
     ai_confidence: 0.68,
-    ai_hazard_summary:
-      "Panel MCB menunjukkan bekas hangus dengan kabel tembaga terkelupas tepat di atas genangan air — berisiko sengatan listrik fatal.",
+    ai_hazard_summary: composeAiHazardSummary(
+      {
+        visual_observation:
+          "Foto #1 mengonfirmasi fasad SDN Cidaun 1, sementara Foto #2 (detail panel koridor) memperlihatkan bekas hangus menghitam di dalam box MCB terbuka dengan dua jalur kabel terkelupas menjuntai tepat di atas genangan air di lantai selasar.",
+        k_rationale:
+          "Kegagalan komponen distribusi kelistrikan utama disertai kerusakan isolasi dan bekas pembakaran tergolong kerusakan utilitas kritis yang melumpuhkan keamanan jaringan sekolah (indikasi Berat K = 5 merujuk klasifikasi utilitas Permen PUPR No. 22/PRT/M/2018).",
+        safety_risk_b:
+          "Kombinasi konduktor terbuka, jejak korsleting, dan genangan air pada koridor yang dilalui 138 siswa menciptakan risiko sengatan listrik fatal serta potensi kebakaran bangunan (indikasi darurat B = 5).",
+        interim_mitigation:
+          "Segera putuskan sakelar utama KWH meter, larang seluruh siswa maupun guru melintasi koridor basah di bawah panel, dan pasang barikade fisik hingga teknisi listrik bersertifikat atau Korwil memeriksa instalasi.",
+        visual_limitations:
+          "Tingkat keyakinan AI berada di bawah ambang 70% (68%) karena pantulan cahaya pada genangan dan kontras box panel; pemeriksaan fisik tegangan serta kondisi grounding wajib segera dilakukan petugas sebelum penetapan resmi.",
+      },
+      "Panel MCB menunjukkan bekas hangus dengan kabel terkelupas di atas genangan air — berisiko sengatan listrik fatal."
+    ),
     ai_detections_json: [
       {
         photo_index: 1,
@@ -677,8 +747,9 @@ const RAW_SEED_REPORTS: Report[] = [
       },
     ],
     ai_checklist_json: [
-      "Matikan sumber listrik koridor dan pasang pembatas sementara sebelum inspeksi dekat.",
-      "Periksa kondisi isolasi kabel induk serta kebutuhan penggantian box MCB IP65.",
+      "Pastikan sakelar utama KWH meter telah dimatikan dan area koridor dipasangi pembatas sebelum inspeksi.",
+      "Periksa kondisi isolasi kabel induk, nilai arus MCB, serta sistem pentanahan (grounding).",
+      "Evaluasi sumber tampias air hujan dan kebutuhan penggantian box panel kedap air (IP65).",
     ],
     ai_needs_manual_review: true,
     final_k: null,
@@ -688,7 +759,7 @@ const RAW_SEED_REPORTS: Report[] = [
     priority_score: 4.4,
     is_safety_fast_track: false,
     ai_officer_agreed: null,
-    checklist_progress_json: [false, false],
+    checklist_progress_json: [false, false, false],
     officer_notes: null,
     status: "submitted",
     created_at: "2026-11-21T01:32:00.000Z",

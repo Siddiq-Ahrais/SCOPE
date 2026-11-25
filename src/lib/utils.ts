@@ -62,3 +62,16 @@ export function formatActorRoleLabel(
   const key = rawRole.trim().toLowerCase();
   return ACTOR_ROLE_LABELS[key] ?? rawRole;
 }
+
+/**
+ * Escapes a single CSV cell safely (RFC 4180 + formula-injection guard for spreadsheet apps).
+ */
+export function escapeCsvCell(value: string | number | boolean | null | undefined): string {
+  if (value === null || value === undefined) return "";
+  const raw = String(value);
+  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  if (/[",\r\n]/.test(neutralized)) {
+    return `"${neutralized.replace(/"/g, '""')}"`;
+  }
+  return neutralized;
+}

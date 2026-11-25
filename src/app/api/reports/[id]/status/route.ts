@@ -1,11 +1,18 @@
 import { NextRequest } from "next/server";
 import {
+  runCompletionPhotoAiCheck,
+  type CompletionAiPhotoInput,
+  type CompletionPhotoAiCheckOutcome,
+} from "@/lib/ai-triage";
+import {
+  computeBufferSha256,
   getActiveWeights,
   hydrateReportWithSchool,
   jsonError,
   jsonOk,
   normalizeReportRow,
 } from "@/lib/api-utils";
+import { getAllowedNextStatuses, isAllowedStatusTransition } from "@/lib/scoring";
 import {
   authorizeRequest,
   sanitizeServerError,
@@ -145,9 +152,30 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       );
     }
 
+    // Anti-gaming state machine: prevent skipping stages (e.g., verified -> completed) or regressing
+    if (!isAllowedStatusTransition(report.status, parsed.data.status)) {
+      const allowedNext = getAllowedNextStatuses(report.status);
+      const message =
+        allowedNext.length === 0
+          ? `Laporan sudah berstatus '${report.status}' (Selesai) dan tidak dapat diubah lagi.`
+          : `Transisi status dari '${report.status}' ke '${parsed.data.status}' tidak diizinkan. Tahap berikutnya yang sah: ${allowedNext.join(", ")}.`;
+      return jsonError(
+        message,
+        400,
+        {
+          code: "INVALID_STATUS_TRANSITION",
+          current_status: report.status,
+          target_status: parsed.data.status,
+          allowed_next_statuses: allowedNext,
+        },
+        auth.rateLimit
+      );
+    }
+
     let completionPhotos: CompletionPhoto[] =
       parsed.data.completion_photos_json ?? report.completion_photos_json;
     let uploadedPaths: string[] = [];
+    let completionAiCheck: CompletionPhotoAiCheckOutcome | null = null;
 
     if (uploadedFiles.length > 0) {
       const photoValidation = validateUploadedPhotos(uploadedFiles, {
@@ -158,6 +186,9 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         return jsonError(photoValidation.error, 400, undefined, auth.rateLimit);
       }
 
+      const completionAiPhotos: CompletionAiPhotoInput[] = [];
+      const seenHashes = new Map<string, number>();
+
       for (const item of photoValidation.photos) {
         const bytes = new Uint8Array(await item.file.arrayBuffer());
         const magicCheck = validateImageMagicBytes(bytes, item.mime_type);
@@ -166,6 +197,55 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
             `Foto pasca-perbaikan #${item.index + 1} ditolak oleh validasi keamanan biner: ${magicCheck.error}`,
             400,
             { code: "INVALID_IMAGE_SIGNATURE", photo_index: item.index },
+            auth.rateLimit
+          );
+        }
+
+        const photoHash = computeBufferSha256(bytes);
+        const duplicateOf = seenHashes.get(photoHash);
+        if (duplicateOf !== undefined) {
+          return jsonError(
+            `Foto pasca-perbaikan #${item.index + 1} identik (duplikat) dengan Foto #${duplicateOf + 1}.`,
+            400,
+            {
+              code: "DUPLICATE_PHOTO_HASH",
+              duplicate_photo_indices: [duplicateOf, item.index],
+              photo_hash: photoHash,
+            },
+            auth.rateLimit
+          );
+        }
+        seenHashes.set(photoHash, item.index);
+
+        completionAiPhotos.push({
+          index: item.index,
+          mime_type: magicCheck.detectedFormat,
+          base64: Buffer.from(bytes).toString("base64"),
+        });
+      }
+
+      // Dual-Gate AI check on uploaded completion photos BEFORE writing to Storage
+      if (parsed.data.status === "completed" || completionAiPhotos.length > 0) {
+        completionAiCheck = await runCompletionPhotoAiCheck({
+          category: report.category,
+          description: report.description,
+          photos: completionAiPhotos,
+        });
+
+        if (
+          completionAiCheck.outcome === "rejected_privacy" ||
+          completionAiCheck.outcome === "rejected_irrelevant"
+        ) {
+          return jsonError(
+            completionAiCheck.rejection_reason,
+            422,
+            {
+              code: completionAiCheck.rejection_code,
+              outcome: completionAiCheck.outcome,
+              rejection_reason: completionAiCheck.rejection_reason,
+              flagged_photo_indices: completionAiCheck.flagged_photo_indices,
+              ai_model_used: completionAiCheck.ai_model_used,
+            },
             auth.rateLimit
           );
         }
@@ -217,14 +297,21 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       );
     }
 
+    const baseStatusNote =
+      parsed.data.note ??
+      `Status laporan diperbarui dari '${report.status}' menjadi '${parsed.data.status}'.`;
+    const statusHistoryNote =
+      completionAiCheck?.outcome === "unavailable"
+        ? `${baseStatusNote} [Catatan: screening AI foto pasca-perbaikan sedang tidak tersedia, diverifikasi manual oleh admin]`
+        : baseStatusNote;
+
+    // Derive changed_by_role strictly from verified request auth.role (anti-spoofing)
     await supabase.from("report_status_history").insert({
       report_id: report.id,
       from_status: report.status,
       to_status: parsed.data.status,
-      changed_by_role: parsed.data.changed_by_role,
-      note:
-        parsed.data.note ??
-        `Status laporan diperbarui dari '${report.status}' menjadi '${parsed.data.status}'.`,
+      changed_by_role: auth.role,
+      note: statusHistoryNote,
     });
 
     const [historyRes, weights] = await Promise.all([
@@ -245,7 +332,14 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       }
     );
 
-    return jsonOk({ report: hydrated }, 200, auth.rateLimit);
+    return jsonOk(
+      {
+        report: hydrated,
+        ...(completionAiCheck ? { completion_ai_check: completionAiCheck } : {}),
+      },
+      200,
+      auth.rateLimit
+    );
   } catch (err) {
     return jsonError(sanitizeServerError(err), 500, undefined, auth.rateLimit);
   }

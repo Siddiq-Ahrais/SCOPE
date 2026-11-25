@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { runMultiPhotoAiTriage, type AiPhotoInput } from "@/lib/ai-triage";
 import {
+  computeBufferSha256,
   generateReportCode,
   getActiveWeights,
   hydrateReportWithSchool,
@@ -229,8 +230,9 @@ export async function POST(request: NextRequest) {
       return jsonError(photoValidation.error, 400, undefined, auth.rateLimit);
     }
 
-    // Binary magic-byte inspection on all photos before reading into AI / Storage
+    // Binary magic-byte inspection & SHA-256 duplicate-photo guardrail before AI / Storage
     const aiPhotos: AiPhotoInput[] = [];
+    const seenPhotoHashes = new Map<string, number>();
     for (const item of photoValidation.photos) {
       const arrayBuf = await item.file.arrayBuffer();
       const bytes = new Uint8Array(arrayBuf);
@@ -243,6 +245,22 @@ export async function POST(request: NextRequest) {
           auth.rateLimit
         );
       }
+
+      const photoHash = computeBufferSha256(bytes);
+      const duplicateOf = seenPhotoHashes.get(photoHash);
+      if (duplicateOf !== undefined) {
+        return jsonError(
+          `Foto #${item.index + 1} identik (duplikat) dengan Foto #${duplicateOf + 1}. Unggah foto kerusakan dari sudut atau area berbeda.`,
+          400,
+          {
+            code: "DUPLICATE_PHOTO_HASH",
+            duplicate_photo_indices: [duplicateOf, item.index],
+            photo_hash: photoHash,
+          },
+          auth.rateLimit
+        );
+      }
+      seenPhotoHashes.set(photoHash, item.index);
 
       aiPhotos.push({
         index: item.index,
@@ -340,14 +358,34 @@ export async function POST(request: NextRequest) {
       photos: aiPhotos,
     });
 
-    // Reject-on-detect BEFORE writing to Supabase Storage or PostgreSQL
+    // Dual-Gate reject-on-detect BEFORE writing to Supabase Storage or PostgreSQL
     if (aiResult.outcome === "rejected_privacy") {
+      const reason = aiResult.rejection_reason || aiResult.privacy_rejection_reason;
+      const code = aiResult.rejection_code ?? "PRIVACY_FACE_DETECTED";
       return jsonError(
-        aiResult.privacy_rejection_reason,
+        reason,
         422,
         {
-          code: "PRIVACY_FACE_DETECTED",
+          code,
+          outcome: aiResult.outcome,
+          rejection_reason: reason,
           flagged_photo_indices: aiResult.flagged_photo_indices,
+          ai_model_used: aiResult.ai_model_used,
+        },
+        auth.rateLimit
+      );
+    }
+
+    if (aiResult.outcome === "rejected_irrelevant") {
+      return jsonError(
+        aiResult.rejection_reason,
+        422,
+        {
+          code: aiResult.rejection_code ?? "IRRELEVANT_PHOTO",
+          outcome: aiResult.outcome,
+          rejection_reason: aiResult.rejection_reason,
+          flagged_photo_indices: aiResult.flagged_photo_indices,
+          matches_reported_category: aiResult.matches_reported_category,
           ai_model_used: aiResult.ai_model_used,
         },
         auth.rateLimit
@@ -444,6 +482,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const isFallbackManual = aiResult.outcome === "fallback_manual";
+    const submitNote = isFallbackManual
+      ? `Laporan dikirim dengan ${uploaded.photos.length} foto bukti (${proximity.location_label}). [Triase AI fallback manual — foto disembunyikan dari publik hingga verifikasi petugas]`
+      : `Laporan dikirim dengan ${uploaded.photos.length} foto bukti (${proximity.location_label}).`;
+
     const { data: historyRow } = await supabase
       .from("report_status_history")
       .insert({
@@ -451,7 +494,7 @@ export async function POST(request: NextRequest) {
         from_status: null,
         to_status: "submitted",
         changed_by_role: auth.role,
-        note: `Laporan dikirim dengan ${uploaded.photos.length} foto bukti (${proximity.location_label}).`,
+        note: submitNote,
       })
       .select("*")
       .single();
@@ -471,6 +514,7 @@ export async function POST(request: NextRequest) {
         report: hydrated,
         location: proximity,
         ai_outcome: aiResult.outcome,
+        photos_quarantined_from_public: isFallbackManual,
       },
       auth.rateLimit
     );

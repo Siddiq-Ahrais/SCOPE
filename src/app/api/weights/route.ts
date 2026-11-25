@@ -77,16 +77,34 @@ export async function PUT(request: NextRequest) {
 
     const parsed = updateWeightsSchema.safeParse(rawBody);
     if (!parsed.success) {
+      const flattened = parsed.error.flatten();
+      const reasonError = flattened.fieldErrors.reason?.[0];
+      const isReasonOnlyFailure =
+        Boolean(reasonError) &&
+        flattened.formErrors.length === 0 &&
+        !flattened.fieldErrors.w_damage &&
+        !flattened.fieldErrors.w_safety &&
+        !flattened.fieldErrors.w_students &&
+        !flattened.fieldErrors.w_waiting;
+
       return jsonError(
-        "Konfigurasi bobot melanggar batas pengaman (weight guardrails).",
+        isReasonOnlyFailure
+          ? reasonError!
+          : "Konfigurasi bobot melanggar batas pengaman (weight guardrails).",
         400,
-        { issues: parsed.error.flatten() },
+        {
+          code: isReasonOnlyFailure
+            ? "WEIGHT_REASON_REQUIRED"
+            : "WEIGHT_GUARDRAIL_VIOLATION",
+          issues: flattened,
+        },
         auth.rateLimit
       );
     }
 
-    const { w_damage, w_safety, w_students, w_waiting, reason, updated_by, changed_by_role } =
-      parsed.data;
+    const { w_damage, w_safety, w_students, w_waiting, reason, updated_by } = parsed.data;
+    // Derive changed_by_role strictly from verified request auth.role (anti-spoofing)
+    const changedByRole = auth.role;
 
     const normalizedWeights = {
       w_damage: Number(w_damage.toFixed(2)),
@@ -103,7 +121,7 @@ export async function PUT(request: NextRequest) {
         {
           id: 1,
           ...normalizedWeights,
-          updated_by,
+          updated_by: updated_by || changedByRole,
         },
         { onConflict: "id" }
       )
@@ -124,8 +142,8 @@ export async function PUT(request: NextRequest) {
       .insert({
         weight_config_id: 1,
         ...normalizedWeights,
-        changed_by_role,
-        reason: reason ?? null,
+        changed_by_role: changedByRole,
+        reason: reason.trim(),
       })
       .select("*")
       .single();

@@ -1,17 +1,23 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Link from "next/link";
 import {
   AlertCircle,
   Check,
   Clock,
+  Lock,
+  LogIn,
+  School as SchoolIcon,
   ShieldCheck,
+  Zap,
 } from "lucide-react";
 import {
   ReportForm,
   type ReportFormProgress,
 } from "@/components/ReportForm";
 import {
+  CivicAlert,
   SpringNumber,
   StatusBadge,
 } from "@/components/ui/CivicPrimitives";
@@ -29,7 +35,8 @@ interface StepItem {
 }
 
 export default function LaporPage() {
-  const { reports, schoolMap } = useScopeStore();
+  const { reports, schools, schoolMap, session, loginSession } =
+    useScopeStore();
 
   const [progress, setProgress] = useState<ReportFormProgress>({
     step1SchoolReady: true,
@@ -39,6 +46,28 @@ export default function LaporPage() {
     step4GpsCaptured: false,
     isSubmitted: false,
   });
+
+  const demoPrincipalSchool = useMemo(
+    () => schools.find((s) => s.is_remote_3t) ?? schools[0],
+    [schools]
+  );
+
+  const boundSchool =
+    session.authenticated &&
+    session.role === "kepala_sekolah" &&
+    session.schoolId
+      ? schoolMap.get(session.schoolId)
+      : undefined;
+
+  const handleQuickDemoLogin = () => {
+    if (!demoPrincipalSchool) return;
+    loginSession({
+      role: "kepala_sekolah",
+      schoolId: demoPrincipalSchool.id,
+      displayName: `Kepala Sekolah ${demoPrincipalSchool.name}`,
+      isDemoSession: true,
+    });
+  };
 
   const steps = useMemo<StepItem[]>(() => {
     const s1Done = progress.isSubmitted || progress.step1SchoolReady;
@@ -92,10 +121,13 @@ export default function LaporPage() {
     <div className="space-y-6">
       {/* Page Header */}
       <header className="border-b border-[#e2dfd6] pb-5">
-        <div className="text-xs font-semibold text-[#134e4a]">
-          Portal Kepala Sekolah · 3T &amp; Reguler
+        <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#134e4a]">
+          <span className="rounded bg-[#eaf4f2] px-2 py-0.5 ring-1 ring-[#b6d8d2]">
+            Pengguna Utama
+          </span>
+          <span>Portal Kepala Sekolah / Operator SD Negeri · 3T &amp; Reguler</span>
         </div>
-        <h1 className="mt-1.5 text-2xl font-bold tracking-[-0.02em] text-[#1a1c19] sm:text-3xl">
+        <h1 className="mt-2 text-2xl font-bold tracking-[-0.02em] text-[#1a1c19] sm:text-3xl">
           Kirim Laporan Kerusakan Sekolah
         </h1>
         <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[#535853]">
@@ -104,6 +136,67 @@ export default function LaporPage() {
           langsung dari ponsel sebelum dikirim.
         </p>
       </header>
+
+      {/* Session Awareness Bar */}
+      {session.authenticated && session.role === "kepala_sekolah" && boundSchool ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#b6d8d2] bg-[#eaf4f2]/65 px-4 py-3 text-xs">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-[#134e4a] ring-1 ring-[#b6d8d2]">
+              <SchoolIcon className="h-4 w-4" />
+            </span>
+            <div>
+              <div className="flex flex-wrap items-center gap-2 font-semibold text-[#1a1c19]">
+                <span>{session.displayName}</span>
+                <span className="inline-flex items-center gap-1 rounded bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#134e4a] ring-1 ring-[#b6d8d2]">
+                  <Lock className="h-2.5 w-2.5" />
+                  Terkunci NPSN {boundSchool.npsn}
+                </span>
+              </div>
+              <p className="mt-0.5 text-[#535853]">
+                Identitas sekolah otomatis terikat ke{" "}
+                <strong className="text-[#1a1c19]">{boundSchool.name}</strong> (
+                {boundSchool.district}).
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/login"
+            className="scope-press rounded-lg border border-[#b6d8d2] bg-white px-3 py-1.5 font-semibold text-[#134e4a] hover:bg-[#faf9f5]"
+          >
+            Ganti Sekolah / Akun
+          </Link>
+        </div>
+      ) : !session.authenticated || session.role === "korwil_3t" ? (
+        <CivicAlert
+          variant="info"
+          icon={<LogIn className="h-4 w-4" />}
+          title="Masuk dengan akun Kepala Sekolah agar formulir terkunci ke NPSN sekolah Anda"
+          action={
+            <div className="flex flex-wrap items-center gap-2">
+              {demoPrincipalSchool && (
+                <button
+                  type="button"
+                  onClick={handleQuickDemoLogin}
+                  className="scope-press inline-flex items-center gap-1.5 rounded-lg bg-[#134e4a] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0e3b38]"
+                >
+                  <Zap className="h-3.5 w-3.5" />
+                  Demo Kepsek ({demoPrincipalSchool.name.replace(/^SD NEGERI\s+/i, "SDN ")})
+                </button>
+              )}
+              <Link
+                href="/login"
+                className="scope-press rounded-lg border border-[#cfc9bc] bg-white px-3 py-1.5 text-xs font-semibold text-[#1a1c19] hover:bg-[#f1efe8]"
+              >
+                Pilih Sekolah di /login
+              </Link>
+            </div>
+          }
+        >
+          Untuk simulasi juri, Anda tetap dapat mencoba formulir di bawah atau
+          menggunakan tombol <strong>Demo Kepsek</strong> untuk menguji penguncian
+          NPSN sekolah.
+        </CivicAlert>
+      ) : null}
 
       {/* Single Unified Top Horizontal 4-Segment Progress Bar Stepper */}
       <nav
@@ -164,7 +257,7 @@ export default function LaporPage() {
         <ReportForm onProgressChange={setProgress} />
 
         <aside className="space-y-4 lg:sticky lg:top-20">
-          {/* Compact 3T Protection & Equity Checklist (No redundant 4-step duplication) */}
+          {/* Compact 3T Protection & Equity Checklist */}
           <section className="rounded-xl border border-[#e2dfd6] bg-white p-4 sm:p-5">
             <h2 className="flex items-center gap-2 text-xs font-semibold text-[#134e4a]">
               <ShieldCheck className="h-4 w-4 shrink-0" />
@@ -183,11 +276,12 @@ export default function LaporPage() {
               </li>
               <li className="py-3">
                 <div className="font-semibold text-[#1a1c19]">
-                  3 Lapis Privasi Wajah
+                  Gerbang Ganda Privasi &amp; Relevansi
                 </div>
                 <p className="mt-0.5 leading-relaxed text-[#646964]">
-                  Kuas sensor lokal di perangkat, verifikasi deteksi wajah di
-                  server (HTTP 422), serta lembar konfirmasi akhir Lapis 3.
+                  Kuas sensor lokal di perangkat, penyaringan AI server
+                  penolak wajah/subjek manusia &amp; foto non-sarpras (HTTP 422),
+                  serta pernyataan keabsahan Lapis 3.
                 </p>
               </li>
               <li className="pt-3">
@@ -203,7 +297,7 @@ export default function LaporPage() {
             </ul>
           </section>
 
-          {/* Recent Reports Feed with StatusBadge variant="dot" and SpringNumber */}
+          {/* Recent Reports Feed */}
           <section className="overflow-hidden rounded-xl border border-[#e2dfd6] bg-white">
             <div className="flex items-center justify-between border-b border-[#efede6] bg-[#faf9f5] px-4 py-3">
               <h2 className="flex items-center gap-1.5 text-xs font-semibold text-[#535853]">

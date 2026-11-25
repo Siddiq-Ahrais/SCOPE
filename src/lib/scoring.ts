@@ -81,6 +81,34 @@ export const WEIGHT_GUARDRAILS = Object.freeze({
   maxWaiting: 0.25,
 });
 
+/** Weight governance (Poin 8): minimum audit-reason length for PUT /api/weights. */
+export const WEIGHT_CHANGE_REASON_MIN_LENGTH = 10;
+
+/** Substantive policy reason minimum length enforced in the Dinas Weight Governance UI. */
+export const UI_WEIGHT_CHANGE_REASON_MIN_LENGTH = 15;
+
+/**
+ * Anti-gaming report lifecycle state machine (Poin 6). Each report may only move
+ * forward exactly one stage; `submitted -> verified` happens via PATCH /verify only.
+ */
+export const ALLOWED_STATUS_TRANSITIONS: Readonly<
+  Record<ReportStatus, readonly ReportStatus[]>
+> = Object.freeze({
+  submitted: ["verified"],
+  verified: ["budgeted"],
+  budgeted: ["in_progress"],
+  in_progress: ["completed"],
+  completed: [],
+});
+
+export function getAllowedNextStatuses(from: ReportStatus): readonly ReportStatus[] {
+  return ALLOWED_STATUS_TRANSITIONS[from] ?? [];
+}
+
+export function isAllowedStatusTransition(from: ReportStatus, to: ReportStatus): boolean {
+  return getAllowedNextStatuses(from).includes(to);
+}
+
 export const OFFICIAL_RANKED_STATUSES: ReadonlySet<ReportStatus> = new Set([
   "verified",
   "budgeted",
@@ -727,4 +755,78 @@ export function computeKpiSummary(
     verified_count: reports.filter((r) => r.status !== "submitted").length,
     fast_track_count: reports.filter((r) => r.is_safety_fast_track).length,
   };
+}
+
+export interface RankShiftPreviewItem {
+  report_id: string;
+  report_code: string;
+  school_id: string;
+  old_rank: number;
+  new_rank: number;
+  /** Positive = moved UP in queue (e.g., #3 -> #1 = +2); Negative = moved DOWN. */
+  rank_delta: number;
+  old_score: number;
+  new_score: number;
+  score_delta: number;
+  is_safety_fast_track: boolean;
+}
+
+/**
+ * Computes a deterministic before-vs-after rank-shift preview across all officially
+ * ranked reports (verified, budgeted, in_progress, completed) before applying new weights.
+ */
+export function computeWeightRankShiftPreview(
+  reports: Report[],
+  currentWeights: Pick<
+    PriorityWeights,
+    "w_damage" | "w_safety" | "w_students" | "w_waiting"
+  >,
+  proposedWeights: Pick<
+    PriorityWeights,
+    "w_damage" | "w_safety" | "w_students" | "w_waiting"
+  >,
+  now: Date = new Date()
+): RankShiftPreviewItem[] {
+  const officialReports = reports.filter((r) =>
+    isOfficialRankedStatus(r.status)
+  );
+  if (officialReports.length === 0) return [];
+
+  const oldRanked = sortOfficialRankedReports(
+    officialReports.map((r) => recalculateReportScores(r, currentWeights, now)),
+    now
+  );
+  const newRanked = sortOfficialRankedReports(
+    officialReports.map((r) =>
+      recalculateReportScores(r, proposedWeights, now)
+    ),
+    now
+  );
+
+  const oldById = new Map(
+    oldRanked.map((report, index) => [
+      report.id,
+      { rank: index + 1, score: report.priority_score },
+    ])
+  );
+
+  return newRanked.map((report, index) => {
+    const newRank = index + 1;
+    const prev = oldById.get(report.id) ?? {
+      rank: newRank,
+      score: report.priority_score,
+    };
+    return {
+      report_id: report.id,
+      report_code: report.report_code,
+      school_id: report.school_id,
+      old_rank: prev.rank,
+      new_rank: newRank,
+      rank_delta: prev.rank - newRank,
+      old_score: prev.score,
+      new_score: report.priority_score,
+      score_delta: Number((report.priority_score - prev.score).toFixed(2)),
+      is_safety_fast_track: report.is_safety_fast_track,
+    };
+  });
 }

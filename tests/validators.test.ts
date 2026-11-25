@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  completionPhotoUrlSchema,
   createReportFieldsSchema,
   MAX_PHOTO_SIZE_BYTES,
   patchSchoolSchema,
@@ -116,6 +117,33 @@ describe("SCOPE Zod Validators & Multi-Photo Constraints (PRD v2.0)", () => {
       updateReportStatusSchema.safeParse({
         status: "in_progress",
         note: "Perbaikan dimulai",
+      }).success
+    ).toBe(true);
+
+    // Weight governance: missing or short reason (< 10 chars) is rejected
+    expect(
+      updateWeightsSchema.safeParse({
+        w_damage: 0.4,
+        w_safety: 0.35,
+        w_students: 0.15,
+        w_waiting: 0.1,
+        reason: "terlalu",
+      }).success
+    ).toBe(false);
+
+    // Completion photo URL schema blocks non-http(s) protocols
+    expect(
+      completionPhotoUrlSchema.safeParse({
+        index: 0,
+        url: "javascript:alert(1)",
+        size_kb: 100,
+      }).success
+    ).toBe(false);
+    expect(
+      completionPhotoUrlSchema.safeParse({
+        index: 0,
+        url: "https://storage.example.com/completion-0.webp",
+        size_kb: 100,
       }).success
     ).toBe(true);
   });
