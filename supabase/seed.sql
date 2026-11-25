@@ -104,8 +104,12 @@ VALUES
     NOW() - INTERVAL '10 days',
     -6.800200, 107.240800, 71, TRUE, FALSE,
     'dinas_kabupaten',
-    'completed', 'gemini-3.8-flash', 'Berat', 5, 5, 0.920,
-    'Teridentifikasi lendutan berat pada kuda-kuda kayu dan runtuhan plafon yang berisiko roboh langsung menimpa peserta didik.',
+    'completed', 'gemini-2.5-flash', 'Berat', 5, 5, 0.920,
+    '[Observasi Visual] Pada Foto #1 tampak profil atap blok ruang kelas 4-6 mengalami penurunan garis bubungan, sedangkan Foto #2 dan #3 memperlihatkan balok kuda-kuda kayu melendut ekstrem disertai runtuhan plafon terbuka di atas area belajar siswa.
+[Rasionalisasi K (Permen PUPR 22/2018)] Kerusakan mencakup komponen struktural utama penopang atap dan penutup plafon secara masif (>45%), sehingga masuk kategori indikasi Kerusakan Berat (K = 5) merujuk Permen PUPR No. 22/PRT/M/2018.
+[Risiko Keselamatan (B)] Deformasi struktur kayu yang menahan beban genteng di atas ruang kelas aktif menciptakan potensi keruntuhan mendadak yang mengancam keselamatan 120 siswa (indikasi kritis B = 5).
+[Mitigasi Darurat Sementara] Kosongkan seluruh blok ruang kelas 4-6 segera, pasang pembatas fisik di sepanjang selasar depan, dan alihkan kegiatan belajar ke ruang aman atau sistem shift sampai perbaikan struktural berjalan.
+[Keterbatasan Visual] Keyakinan visual tinggi (92%) untuk deformasi plafon dan kuda-kuda terbuka, namun tingkat pelapukan rayap di bagian dalam sambungan ring balk tetap memerlukan pemeriksaan fisik langsung petugas Dinas.',
     '[
       {"photo_index": 1, "label": "Kuda-kuda atap melendut", "box_2d": [180, 210, 560, 790], "point_2d": [360, 500], "severity_point": 5, "hazard_note": "Struktur penopang atap melemah dan berpotensi runtuh sewaktu-waktu."},
       {"photo_index": 2, "label": "Plafon berlubang & gantung", "box_2d": [120, 300, 480, 740], "point_2d": [290, 520], "severity_point": 5, "hazard_note": "Material plafon lapuk menggantung tepat di atas area belajar siswa."}
@@ -113,14 +117,16 @@ VALUES
     '[
       "Periksa tingkat pelapukan balok kuda-kuda utama dan sambungan ring balk.",
       "Pastikan pengosongan ruang kelas terdampak sebelum perbaikan struktural dimulai.",
-      "Ukur luas bentang atap yang perlu diganti total beserta plafon."
+      "Ukur luas bentang atap yang perlu diganti total beserta plafon.",
+      "Cek jalur kabel lampu di atas plafon agar aman dari korsleting akibat kebocoran."
     ]'::jsonb,
     FALSE,
     5, 5, 4, 4, 4.70, TRUE, TRUE,
     '[
       {"item": "Periksa tingkat pelapukan balok kuda-kuda utama dan sambungan ring balk.", "checked": true},
       {"item": "Pastikan pengosongan ruang kelas terdampak sebelum perbaikan struktural dimulai.", "checked": true},
-      {"item": "Ukur luas bentang atap yang perlu diganti total beserta plafon.", "checked": true}
+      {"item": "Ukur luas bentang atap yang perlu diganti total beserta plafon.", "checked": true},
+      {"item": "Cek jalur kabel lampu di atas plafon agar aman dari korsleting akibat kebocoran.", "checked": true}
     ]'::jsonb,
     'Hasil inspeksi lapangan mengonfirmasi kerusakan berat >45% dan bahaya runtuh langsung. Ruang kelas sementara dialihkan.',
     'verified',
@@ -145,22 +151,28 @@ VALUES
     NOW() - INTERVAL '6 days',
     -7.456500, 107.352200, 1277, FALSE, TRUE,
     'korwil_3t',
-    'completed', 'gemini-3.8-flash', 'Berat', 5, 5, 0.880,
-    'Panel listrik terbuka dengan isolasi kabel terkelupas di area lembap menimbulkan bahaya sengatan listrik dan korsleting fatal.',
+    'completed', 'gemini-2.5-flash', 'Berat', 5, 5, 0.880,
+    '[Observasi Visual] Foto #1 memperlihatkan fasad bangunan SDN Panyindangan di wilayah 3T Cidaun, sedangkan Foto #2 menunjukkan kotak panel MCB tanpa penutup pelindung dengan konduktor kabel terkelupas menempel pada dinding selasar yang lembap terkena tampias hujan.
+[Rasionalisasi K (Permen PUPR 22/2018)] Kerusakan sistem distribusi listrik utama beserta hilangnya isolasi pengaman melumpuhkan kelayakan utilitas bangunan secara menyeluruh, sesuai kategori Kerusakan Berat (K = 5) merujuk Permen PUPR No. 22/PRT/M/2018.
+[Risiko Keselamatan (B)] Paparan langsung kabel bertegangan pada dinding basah di jalur lalu-lalang 28 siswa menciptakan bahaya sengatan listrik fatal dan potensi kebakaran korsleting (indikasi darurat B = 5).
+[Mitigasi Darurat Sementara] Matikan segera pemutus arus utama dari meteran, larang siswa mendekati dinding selasar basah, dan pasang penghalang sementara hingga Korwil dan teknisi listrik melakukan penanganan.
+[Keterbatasan Visual] Pengukuran tegangan bocor dan kondisi grounding tidak dapat terbaca dari citra; karena koordinat dikirim dari titik sinyal 1,28 km, Korwil Kec. Cidaun wajib memverifikasi kecocokan bangunan fisik di lapangan.',
     '[
       {"photo_index": 1, "label": "Panel MCB terbuka & kabel terkelupas", "box_2d": [250, 340, 720, 680], "point_2d": [470, 510], "severity_point": 5, "hazard_note": "Paparan langsung konduktor aktif di dinding basah berisiko sengatan jiwa."}
     ]'::jsonb,
     '[
       "Verifikasi pemutusan aliran listrik utama sebelum pemeriksaan panel.",
       "Periksa jalur kabel utama yang terpapar air hujan di selasar.",
-      "Koordinasikan penggantian kotak MCB kedap air dan instalasi ulang."
+      "Koordinasikan penggantian kotak MCB kedap air (IP65) dan instalasi ulang.",
+      "Cocokkan fisik bangunan dengan Foto #1 karena pengiriman dilakukan dari titik sinyal desa."
     ]'::jsonb,
     FALSE,
     5, 5, 1, 1, 3.80, TRUE, TRUE,
     '[
       {"item": "Verifikasi pemutusan aliran listrik utama sebelum pemeriksaan panel.", "checked": true},
       {"item": "Periksa jalur kabel utama yang terpapar air hujan di selasar.", "checked": true},
-      {"item": "Koordinasikan penggantian kotak MCB kedap air dan instalasi ulang.", "checked": true}
+      {"item": "Koordinasikan penggantian kotak MCB kedap air (IP65) dan instalasi ulang.", "checked": true},
+      {"item": "Cocokkan fisik bangunan dengan Foto #1 karena pengiriman dilakukan dari titik sinyal desa.", "checked": true}
     ]'::jsonb,
     'Diverifikasi Lapis 1 oleh Korwil Kec. Cidaun (3T). Pelapor mengunggah dari titik sinyal terdekat (1,28 km). Kondisi darurat terkonfirmasi.',
     'verified',
@@ -185,20 +197,26 @@ VALUES
     NOW() - INTERVAL '25 days',
     -7.467100, 107.239900, 31, TRUE, FALSE,
     'korwil_3t',
-    'completed', 'gemini-3.8-flash', 'Berat', 5, 4, 0.810,
-    'Penutup atap mengalami korosi luas dengan bukaan lubang besar yang memicu kebocoran masif dan risiko jatuhnya lembaran atap.',
+    'completed', 'gemini-2.5-flash', 'Berat', 5, 4, 0.810,
+    '[Observasi Visual] Foto #1 menunjukkan deretan ruang kelas SDN Datarnagara di wilayah 3T Cidaun, dan Foto #2 menampilkan lembaran atap seng yang mengalami korosi menyeluruh dengan beberapa lubang tembus besar di atas ruang kelas 1 dan 2.
+[Rasionalisasi K (Permen PUPR 22/2018)] Kerusakan penutup atap melampaui sebagian besar bidang pelindung ruangan dan berpotensi melemahkan kaso kayu di bawahnya, sehingga AI memberi indikasi awal Berat (K = 5) merujuk Permen PUPR No. 22/PRT/M/2018.
+[Risiko Keselamatan (B)] Lembaran seng berkarat tajam berisiko terlepas tertiup angin kencang serta air hujan menggenangi lantai kelas yang dapat menyebabkan siswa kelas rendah terpeleset (indikasi B = 4).
+[Mitigasi Darurat Sementara] Alihkan kegiatan belajar ke ruang kelas lain saat hujan deras atau angin kencang, serta hindari menambal seng korosi tanpa papan pijakan yang aman.
+[Keterbatasan Visual] Kondisi rangka kuda-kuda kayu di balik lembaran seng tertutup sebagian dari sudut foto; inspeksi fisik Korwil dan tim teknis diperlukan untuk menentukan apakah rangka masih kokoh (skala antara K = 4).',
     '[
       {"photo_index": 1, "label": "Lembaran seng korosi & berlubang", "box_2d": [140, 190, 590, 820], "point_2d": [365, 505], "severity_point": 4, "hazard_note": "Korosi lanjut memperbesar risiko lepasnya atap saat angin kencang."}
     ]'::jsonb,
     '[
-      "Periksa kondisi reng dan kaso kayu di bawah penutup atap korosi.",
-      "Catat luas penutup atap untuk perhitungan RAB survei teknis Lapis 2."
+      "Periksa kondisi reng, kaso, dan kuda-kuda kayu di bawah penutup atap korosi.",
+      "Catat luas penutup atap untuk perhitungan RAB survei teknis Lapis 2.",
+      "Pastikan pengamanan sementara ruang kelas 1 dan 2 saat cuaca ekstrem."
     ]'::jsonb,
     FALSE,
     4, 4, 2, 3, 3.55, FALSE, TRUE,
     '[
-      {"item": "Periksa kondisi reng dan kaso kayu di bawah penutup atap korosi.", "checked": true},
-      {"item": "Catat luas penutup atap untuk perhitungan RAB survei teknis Lapis 2.", "checked": true}
+      {"item": "Periksa kondisi reng, kaso, dan kuda-kuda kayu di bawah penutup atap korosi.", "checked": true},
+      {"item": "Catat luas penutup atap untuk perhitungan RAB survei teknis Lapis 2.", "checked": true},
+      {"item": "Pastikan pengamanan sementara ruang kelas 1 dan 2 saat cuaca ekstrem.", "checked": true}
     ]'::jsonb,
     'Struktur rangka utama masih cukup kokoh, nilai K disesuaikan menjadi 4 (Sedang-Berat). Lolos survei teknis kabupaten untuk penganggaran.',
     'budgeted',
@@ -223,20 +241,26 @@ VALUES
     NOW() - INTERVAL '18 days',
     -6.828100, 107.135500, 31, TRUE, FALSE,
     'dinas_kabupaten',
-    'completed', 'gemini-3.5-flash-lite', 'Sedang', 3, 2, 0.760,
-    'Terlihat kebocoran keran dan genangan ringan pada lantai toilet tanpa indikasi kerusakan struktur atau bahaya berat.',
+    'completed', 'gemini-2.0-flash', 'Sedang', 3, 2, 0.760,
+    '[Observasi Visual] Foto #1 memperlihatkan kompleks bangunan SDN Ibu Dewi 6 dalam kondisi fisik terawat, sedangkan Foto #2 menunjukkan rembesan tetesan air di sambungan keran pada dua bilik toilet timur disertai pengelupasan cat pintu bagian bawah.
+[Rasionalisasi K (Permen PUPR 22/2018)] AI mengindikasikan kerusakan non-struktural tingkat awal hingga menengah akibat genangan di sekitar sambungan pipa, namun tanpa retak struktural sehingga petugas berwenang menurunkan ke Ringan (K = 1) sesuai Permen PUPR No. 22/PRT/M/2018.
+[Risiko Keselamatan (B)] Risiko terbatas pada permukaan lantai agak basah dan gangguan kenyamanan ringan tanpa potensi cedera serius maupun kegagalan fungsi sanitasi utama (indikasi B = 2).
+[Mitigasi Darurat Sementara] Tutup sementara keran yang menetes setelah digunakan, letakkan keset karet anti-selip di depan bilik timur, dan jadwalkan penggantian seal keran lewat pemeliharaan rutin.
+[Keterbatasan Visual] Intensitas kebocoran pipa di dalam dinding tidak terlihat dari luar sehingga petugas perlu memeriksa katup utama serta tekanan aliran saat kunjungan lapangan.',
     '[
       {"photo_index": 1, "label": "Sambungan keran air bocor", "box_2d": [420, 380, 680, 610], "point_2d": [540, 495], "severity_point": 2, "hazard_note": "Lantai menjadi licin namun dapat diperbaiki dengan penggantian keran ringan."}
     ]'::jsonb,
     '[
       "Periksa tekanan pipa utama dan kondisi katup penutup air toilet.",
-      "Pastikan kelancaran saluran pembuangan dan kondisi septic tank."
+      "Pastikan kelancaran saluran pembuangan dan kondisi septic tank.",
+      "Verifikasi apakah kerusakan cukup ditangani dengan pemeliharaan rutin sekolah."
     ]'::jsonb,
     FALSE,
     1, 1, 5, 1, 1.60, FALSE, FALSE,
     '[
       {"item": "Periksa tekanan pipa utama dan kondisi katup penutup air toilet.", "checked": true},
-      {"item": "Pastikan kelancaran saluran pembuangan dan kondisi septic tank.", "checked": true}
+      {"item": "Pastikan kelancaran saluran pembuangan dan kondisi septic tank.", "checked": true},
+      {"item": "Verifikasi apakah kerusakan cukup ditangani dengan pemeliharaan rutin sekolah.", "checked": true}
     ]'::jsonb,
     'Setelah peninjauan langsung, kerusakan bersifat minor (K=1, B=1) dan tidak membahayakan. Sudah masuk jadwal perbaikan rutin.',
     'in_progress',
@@ -263,20 +287,26 @@ VALUES
     NOW() - INTERVAL '60 days',
     -6.778300, 107.197600, 40, TRUE, FALSE,
     'dinas_kabupaten',
-    'completed', 'gemini-3.8-flash', 'Sedang', 3, 3, 0.890,
-    'Fasilitas sanitasi mengalami sumbatan dan keretakan kloset yang mengganggu kesehatan dasar serta kebersihan lingkungan belajar.',
+    'completed', 'gemini-2.5-flash', 'Sedang', 3, 3, 0.890,
+    '[Observasi Visual] Foto #1 menunjukkan area blok sanitasi SDN Sawah Gede secara utuh, sementara Foto #2 memperlihatkan kloset retak dan genangan limbah cair akibat saluran pembuangan tiga bilik WC tersumbat total.
+[Rasionalisasi K (Permen PUPR 22/2018)] Kerusakan utilitas sanitasi bersama dan perlengkapan saniter melumpuhkan fungsi tiga bilik utama namun struktur bangunan dinding dan atap tetap aman, sesuai Kerusakan Sedang (K = 3, >30-45%) merujuk Permen PUPR No. 22/PRT/M/2018.
+[Risiko Keselamatan (B)] Limbah menggenang menimbulkan risiko gangguan kesehatan lingkungan, bau menyengat di sekitar kelas, serta bahaya terpeleset bagi 95 siswa pengguna (indikasi B = 3).
+[Mitigasi Darurat Sementara] Kunci sementara ketiga bilik yang tersumbat, arahkan siswa ke fasilitas sanitasi guru atau bilik cadangan yang berfungsi, dan bersihkan area selasar dengan disinfektan.
+[Keterbatasan Visual] Jalur pipa pembuangan bawah tanah menuju tangki septik tidak terlihat pada foto sehingga pembongkaran terbatas dan uji kelancaran aliran wajib dicek langsung saat survei.',
     '[
       {"photo_index": 1, "label": "Kloset retak & genangan limbah", "box_2d": [460, 260, 840, 720], "point_2d": [650, 490], "severity_point": 3, "hazard_note": "Berisiko menimbulkan gangguan kesehatan dan bau menyengat di area kelas."}
     ]'::jsonb,
     '[
       "Cek kondisi pipa saluran menuju septic tank untuk memastikan tidak pecah.",
-      "Verifikasi kebutuhan penggantian kloset dan pelapisan ulang lantai kedap air."
+      "Verifikasi kebutuhan penggantian kloset dan pelapisan ulang lantai kedap air.",
+      "Uji kelancaran aliran pembuangan dan ventilasi udara pasca-rehabilitasi."
     ]'::jsonb,
     FALSE,
     3, 3, 3, 2, 2.85, FALSE, TRUE,
     '[
       {"item": "Cek kondisi pipa saluran menuju septic tank untuk memastikan tidak pecah.", "checked": true},
-      {"item": "Verifikasi kebutuhan penggantian kloset dan pelapisan ulang lantai kedap air.", "checked": true}
+      {"item": "Verifikasi kebutuhan penggantian kloset dan pelapisan ulang lantai kedap air.", "checked": true},
+      {"item": "Uji kelancaran aliran pembuangan dan ventilasi udara pasca-rehabilitasi.", "checked": true}
     ]'::jsonb,
     'Rehabilitasi 3 bilik WC dan perbaikan saluran pembuangan telah tuntas serta difoto sebagai bukti penyelesaian publik.',
     'completed',
@@ -301,14 +331,19 @@ VALUES
     NOW() - INTERVAL '12 hours',
     -6.741100, 107.044600, 31, TRUE, FALSE,
     NULL,
-    'completed', 'gemini-3.8-flash', 'Sedang', 3, 5, 0.620,
-    'Tampak bekas hangus pada stop kontak di dinding lembap, namun pencahayaan foto kurang tajam sehingga memerlukan peninjauan manual segera.',
+    'completed', 'gemini-2.5-flash', 'Sedang', 3, 5, 0.620,
+    '[Observasi Visual] Foto #1 menunjukkan ruang kelas SDN Kubang dari sisi luar, sedangkan Foto #2 menampilkan jejak noda hangus di sekitar stop kontak pada dinding bercak lembap ruang kelas 3 dan 4.
+[Rasionalisasi K (Permen PUPR 22/2018)] Kerusakan terlokalisasi pada titik instalasi stop kontak dan jalur sakelar dua ruang kelas sehingga diindikasikan Kerusakan Sedang (K = 3) pada komponen utilitas listrik merujuk Permen PUPR No. 22/PRT/M/2018.
+[Risiko Keselamatan (B)] Adanya bekas hangus disertai riwayat percikan api di dinding lembap menimbulkan ancaman sengatan listrik dan kebakaran mendadak bagi 64 siswa (dugaan kritis B = 5, menunggu verifikasi lapangan).
+[Mitigasi Darurat Sementara] Matikan jalur MCB khusus ruang kelas 3 dan 4 segera, larang penggunaan stop kontak maupun sakelar yang bermasalah, dan pindahkan sementara aktivitas belajar hingga pengecekan fisik selesai.
+[Keterbatasan Visual] Keyakinan visual rendah (62%, di bawah ambang 70%) akibat pencahayaan ruang kurang tajam dan kabel tanam berada di balik plesteran; laporan otomatis ditandai Telaah Manual agar petugas memeriksa langsung.',
     '[
       {"photo_index": 1, "label": "Bekas hangus stop kontak", "box_2d": [350, 410, 600, 620], "point_2d": [475, 515], "severity_point": 5, "hazard_note": "Indikasi percikan korsleting pada dinding lembap berpotensi memicu kebakaran."}
     ]'::jsonb,
     '[
-      "Periksa tingkat kelembapan dinding dan kondisi kabel tanam di ruang kelas 3-4.",
-      "Uji kestabilan MCB dan pastikan penggantian stop kontak berstandar SNI."
+      "Pastikan pemutusan jalur MCB ruang kelas 3-4 sebelum membuka rumah stop kontak.",
+      "Periksa tingkat kelembapan dinding dan kondisi isolasi kabel tanam di ruang kelas 3-4.",
+      "Uji kestabilan MCB serta ganti stop kontak dan sakelar dengan perangkat berstandar SNI."
     ]'::jsonb,
     TRUE,
     NULL, NULL, 3, 1, 3.40, FALSE, NULL,

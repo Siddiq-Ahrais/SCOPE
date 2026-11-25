@@ -1,27 +1,27 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Camera,
+  AlertTriangle,
   CheckCircle2,
   Compass,
+  Eye,
+  EyeOff,
+  Lock,
   MapPin,
   RefreshCw,
   ShieldAlert,
   Sparkles,
-  Trash2,
   X,
 } from "lucide-react";
+import { AiAnalysisPanel } from "@/components/AiAnalysisPanel";
+import { PhotoPrivacyEditor } from "@/components/PhotoPrivacyEditor";
 import {
   CivicAlert,
   SpringNumber,
   StatusBadge,
 } from "@/components/ui/CivicPrimitives";
 import { formatDistance } from "@/lib/geo";
-import {
-  compressSourceToTargetKb,
-  loadFileToImage,
-} from "@/lib/image-utils";
 import {
   B_SCALE_LABELS,
   CATEGORY_LABELS,
@@ -30,6 +30,7 @@ import {
   STATUS_LABELS,
   calculatePriorityScore,
   calculateTotalWaitingMonths,
+  getAllowedNextStatuses,
   isAiOfficerAgreed,
   mapStudentsToScoreD,
   mapWaitMonthsToScoreT,
@@ -38,6 +39,7 @@ import { useScopeStore } from "@/lib/scope-store";
 import type {
   CompletionPhoto,
   Report,
+  ReportPhoto,
   ReportStatus,
   School,
   VerificationTier,
@@ -53,8 +55,12 @@ interface VerificationDrawerProps {
 }
 
 /**
- * Replicates 21st.dev Sheet (Side) (@sean0205) + Adaptive Non-Dismissible Sheet (@adit-firdaus)
- * + Approval Card (@syeddhasnainn) for SCOPE's anti-anchoring human verification workspace.
+ * Blind-First Anti-Anchoring Verification Drawer:
+ * - Hides AI's numeric K/B estimates, bounding boxes, and 5-part commentary on unverified
+ *   (`submitted`) reports until the officer makes their initial independent K & B selection
+ *   and explicitly reveals the AI technical review.
+ * - Routes completion photo uploads through PhotoPrivacyEditor (preview + blur canvas + <= 200 KB)
+ *   and enforces sequential status transitions + mandatory officer notes for Fast-Track B = 5.
  */
 export function VerificationDrawer({
   report,
@@ -66,12 +72,17 @@ export function VerificationDrawer({
     retriageReport,
     transitionReportStatus,
     weights,
+    session,
+    dataSource,
   } = useScopeStore();
-  const completionFileRef = useRef<HTMLInputElement | null>(null);
+
+  const isKorwilSession =
+    session.authenticated && session.role === "korwil_3t";
 
   // Anti-anchoring: finalK & finalB initialize to null when report.status === 'submitted'
   const [finalK, setFinalK] = useState<1 | 2 | 3 | 4 | 5 | null>(null);
   const [finalB, setFinalB] = useState<1 | 2 | 3 | 4 | 5 | null>(null);
+  const [aiRevealed, setAiRevealed] = useState<boolean>(false);
   const [affectedStudents, setAffectedStudents] = useState<number>(1);
   const [waitMonths, setWaitMonths] = useState<number>(0);
   const [tier, setTier] = useState<VerificationTier>("dinas_kabupaten");
@@ -88,18 +99,24 @@ export function VerificationDrawer({
   const [completionPhotos, setCompletionPhotos] = useState<CompletionPhoto[]>(
     []
   );
-  const [uploadingComp, setUploadingComp] = useState(false);
+  const [flaggedCompIndices, setFlaggedCompIndices] = useState<number[]>([]);
+  const [flaggedCompLabel, setFlaggedCompLabel] =
+    useState<string>("Perlu Perbaikan");
   const [transitioning, setTransitioning] = useState(false);
 
   useEffect(() => {
     if (!report) return;
     setFinalK(report.final_k);
     setFinalB(report.final_b);
+    // Blind-First: hide AI estimates on unverified submitted reports until revealed after K & B selection
+    setAiRevealed(report.status !== "submitted");
     setAffectedStudents(report.affected_students);
     setWaitMonths(report.existing_wait_months);
     setTier(
-      report.verification_tier ??
-        (school?.is_remote_3t ? "korwil_3t" : "dinas_kabupaten")
+      isKorwilSession
+        ? "korwil_3t"
+        : (report.verification_tier ??
+            (school?.is_remote_3t ? "korwil_3t" : "dinas_kabupaten"))
     );
     setChecklistProgress(
       report.checklist_progress_json.length === report.ai_checklist_json.length
@@ -108,17 +125,19 @@ export function VerificationDrawer({
     );
     setOfficerNotes(report.officer_notes ?? "");
     setCompletionPhotos(report.completion_photos_json);
+    setFlaggedCompIndices([]);
     setStatusNote("");
     setErrorMsg(null);
     setSuccessMsg(null);
     setConfirmDiscard(false);
-  }, [report, school]);
+  }, [report, school, isKorwilSession]);
 
   const isDirty = useMemo(() => {
     if (!report) return false;
-    const defaultTier: VerificationTier =
-      report.verification_tier ??
-      (school?.is_remote_3t ? "korwil_3t" : "dinas_kabupaten");
+    const defaultTier: VerificationTier = isKorwilSession
+      ? "korwil_3t"
+      : (report.verification_tier ??
+          (school?.is_remote_3t ? "korwil_3t" : "dinas_kabupaten"));
     const checklistChanged = report.ai_checklist_json.some(
       (_, i) =>
         Boolean(checklistProgress[i]) !==
@@ -139,6 +158,7 @@ export function VerificationDrawer({
   }, [
     report,
     school,
+    isKorwilSession,
     finalK,
     finalB,
     affectedStudents,
@@ -168,7 +188,21 @@ export function VerificationDrawer({
     return () => window.removeEventListener("keydown", handleKey);
   }, [report, requestClose]);
 
+  const completionAsEditorPhotos = useMemo<ReportPhoto[]>(
+    () =>
+      completionPhotos.map((cp, idx) => ({
+        index: idx,
+        url: cp.url,
+        size_kb: cp.size_kb,
+        shot_type: idx === 0 ? "wide_shot" : "damage_detail",
+      })),
+    [completionPhotos]
+  );
+
   if (!report) return null;
+
+  const canRevealAi = finalK !== null && finalB !== null;
+  const isAiVisible = aiRevealed || report.status !== "submitted";
 
   const previewScoreD = mapStudentsToScoreD(affectedStudents);
   const previewTotalWait = calculateTotalWaitingMonths(
@@ -188,12 +222,16 @@ export function VerificationDrawer({
       : null;
 
   const agreedPreview =
-    finalK !== null
+    isAiVisible && finalK !== null
       ? isAiOfficerAgreed(finalK, report.ai_recommended_k)
       : null;
 
+  const isFastTrackLowDamageAnomaly =
+    finalB === 5 && finalK !== null && finalK <= 2;
+
   const checkedCount = checklistProgress.filter(Boolean).length;
   const checklistTotal = report.ai_checklist_json.length;
+  const allowedNextStatuses = getAllowedNextStatuses(report.status);
 
   const handleRetriage = async () => {
     setRetriaging(true);
@@ -205,7 +243,7 @@ export function VerificationDrawer({
         setErrorMsg(res.error);
       } else {
         setSuccessMsg(
-          "Triase AI berhasil dijalankan ulang. Silakan tinjau penanda foto dan daftar periksa terbaru."
+          "Triase AI berhasil dijalankan ulang. Tetapkan nilai awal K & B Anda lalu buka telaah AI untuk membandingkan."
         );
       }
     } finally {
@@ -225,6 +263,13 @@ export function VerificationDrawer({
       return;
     }
 
+    if (finalB === 5 && officerNotes.trim().length === 0) {
+      setErrorMsg(
+        "Penetapan Jalur Darurat Keselamatan (B = 5) wajib disertai Catatan Petugas / Berita Acara Ringkas yang menjelaskan dasar bahaya kritis."
+      );
+      return;
+    }
+
     setSavingVerify(true);
     try {
       const res = await verifyReport(report.id, {
@@ -232,7 +277,7 @@ export function VerificationDrawer({
         final_b: finalB,
         affected_students: affectedStudents,
         existing_wait_months: waitMonths,
-        verification_tier: tier,
+        verification_tier: isKorwilSession ? "korwil_3t" : tier,
         checklist_progress_json: checklistProgress,
         officer_notes: officerNotes,
       });
@@ -242,6 +287,7 @@ export function VerificationDrawer({
         return;
       }
 
+      setAiRevealed(true);
       setConfirmDiscard(false);
       setSuccessMsg(
         `Verifikasi resmi tersimpan. Skor prioritas: ${formatScoreId(res.report.priority_score)}/5,00.`
@@ -251,48 +297,20 @@ export function VerificationDrawer({
     }
   };
 
-  const handleCompletionFile = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    setUploadingComp(true);
-    setErrorMsg(null);
-    try {
-      const img = await loadFileToImage(file);
-      const comp = await compressSourceToTargetKb(
-        img,
-        Math.round(file.size / 1024)
-      );
-      setCompletionPhotos((prev) =>
-        [
-          ...prev,
-          { index: prev.length, url: comp.dataUrl, size_kb: comp.sizeKb },
-        ].slice(0, 5)
-      );
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : "Gagal memproses foto bukti selesai."
-      );
-    } finally {
-      setUploadingComp(false);
-    }
-  };
-
-  const handleRemoveCompletionDraft = (idx: number) => {
-    setCompletionPhotos((prev) =>
-      prev
-        .filter((_, i) => i !== idx)
-        .map((item, nextIdx) => ({ ...item, index: nextIdx }))
+  const handleCompletionEditorChange = (nextPhotos: ReportPhoto[]) => {
+    setCompletionPhotos(
+      nextPhotos.map((p, idx) => ({
+        index: idx,
+        url: p.url,
+        size_kb: p.size_kb,
+      }))
     );
   };
 
   const handleTransitionStatus = async (nextStatus: ReportStatus) => {
     setErrorMsg(null);
     setSuccessMsg(null);
+    setFlaggedCompIndices([]);
     setTransitioning(true);
     try {
       const res = await transitionReportStatus(report.id, {
@@ -302,6 +320,20 @@ export function VerificationDrawer({
       });
       if (!res.ok) {
         setErrorMsg(res.error);
+        if (res.statusCode === 422) {
+          setFlaggedCompIndices(
+            res.flaggedPhotoIndices && res.flaggedPhotoIndices.length > 0
+              ? res.flaggedPhotoIndices
+              : [0]
+          );
+          setFlaggedCompLabel(
+            res.code === "PRIVACY_HUMAN_SUBJECT"
+              ? "Subjek Manusia"
+              : res.code === "IRRELEVANT_COMPLETION_PHOTO"
+                ? "Tidak Relevan"
+                : "Wajah Terdeteksi"
+          );
+        }
         return;
       }
       setStatusNote("");
@@ -368,7 +400,6 @@ export function VerificationDrawer({
             </button>
           </div>
 
-          {/* Non-Dismissible Unsaved Changes Guard (@adit-firdaus) */}
           {confirmDiscard && (
             <CivicAlert
               variant="warning"
@@ -404,29 +435,33 @@ export function VerificationDrawer({
 
         {/* Scrollable Sheet Body */}
         <div className="flex-1 space-y-5 overflow-y-auto p-5 sm:p-6">
-          {/* 1. Evidence First: Multi-Photo & Spatial Detections */}
+          {/* 1. Evidence First: Raw Multi-Photo (AI overlays hidden until revealed in Blind-First mode) */}
           <section className="rounded-xl border border-[#e2dfd6] bg-white p-4 sm:p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-[#646964]">
-                1. Bukti Foto &amp; Penandaan Spasial
-              </h3>
+              <div className="flex items-center gap-2">
+                <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-[#646964]">
+                  1. Bukti Foto Lapangan
+                  {isAiVisible ? " & Penandaan Spasial AI" : " (Foto Mentah — Blind-First)"}
+                </h3>
+              </div>
               <span className="text-[11px] text-[#737873]">
                 {SCOPE_LABELS[report.damage_scope]}
               </span>
             </div>
             <DamageOverlayImage
               photos={report.photos_json}
-              detections={report.ai_detections_json}
+              detections={isAiVisible ? report.ai_detections_json : []}
               completionPhotos={completionPhotos}
+              defaultShowOverlay={isAiVisible}
             />
           </section>
 
-          {/* Fallback Retriage Recovery (Blueprint Audit §5.1) */}
+          {/* Fallback Retriage Recovery */}
           {report.ai_status === "fallback_manual" && (
             <CivicAlert
               variant="warning"
               icon={<Sparkles className="h-4 w-4" />}
-              title="Telaah otomatis AI sempat dilewati (mode fallback manual)"
+              title="Pra-triase VLM tidak tersedia (mode fallback manual)"
               action={
                 <button
                   type="button"
@@ -443,12 +478,12 @@ export function VerificationDrawer({
                 </button>
               }
             >
-              Anda tetap dapat menetapkan nilai akhir K dan B secara mandiri,
-              atau menjalankan ulang analisis multi-foto AI sebagai referensi.
+              Anda tetap dapat menetapkan nilai akhir K dan B secara mandiri
+              berdasarkan foto bukti &amp; pengecekan lapangan.
             </CivicAlert>
           )}
 
-          {/* 2. Principal Description, GPS Proximity & Subordinate AI Reference */}
+          {/* 2. Principal Description & GPS Proximity */}
           <section className="grid gap-3.5 sm:grid-cols-2">
             <div className="rounded-xl border border-[#e2dfd6] bg-white p-4 text-xs">
               <div className="font-semibold text-[#1a1c19]">
@@ -491,34 +526,15 @@ export function VerificationDrawer({
                   ? `Dalam radius sekolah (${formatDistance(report.distance_from_school_m)})`
                   : `Di luar radius 500 m (${formatDistance(report.distance_from_school_m)}) — cocokkan Foto #1 tampak depan & konfirmasi Korwil.`}
               </p>
-
-              <div className="mt-3 border-t border-[#efede6] pt-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-[#1a1c19]">
-                    Referensi Telaah Awal
-                  </span>
-                  <span className="font-mono text-[10px] text-[#737873]">
-                    {report.ai_model_used ?? "manual"}
-                  </span>
-                </div>
-                <div className="mt-1 font-mono text-[11px] tabular-nums text-[#535853]">
-                  {report.ai_severity ?? "–"} · Est. K=
-                  {report.ai_recommended_k ?? "–"} · Est. B=
-                  {report.ai_recommended_b ?? "–"} · Keyakinan:{" "}
-                  {report.ai_confidence !== null
-                    ? `${Math.round(report.ai_confidence * 100)}%`
-                    : "–"}
-                </div>
-                {report.ai_hazard_summary && (
-                  <p className="mt-1 leading-relaxed text-[#646964]">
-                    {report.ai_hazard_summary}
-                  </p>
-                )}
-              </div>
+              <p className="mt-2 border-t border-[#efede6] pt-2 text-[11px] leading-relaxed text-[#646964]">
+                Koordinat &gt; 500 m tidak membatalkan laporan wilayah 3T yang
+                dikirim dari titik sinyal desa; verifikator memvalidasi fisik
+                melalui papan nama sekolah.
+              </p>
             </div>
           </section>
 
-          {/* 3. Field Inspection Checklist Second */}
+          {/* 3. Field Inspection Checklist */}
           {checklistTotal > 0 && (
             <section className="rounded-xl border border-[#e2dfd6] bg-white p-4 sm:p-5">
               <div className="flex items-center justify-between gap-2">
@@ -573,7 +589,7 @@ export function VerificationDrawer({
             </section>
           )}
 
-          {/* 4. Deliberate Officer Decision Surface (@syeddhasnainn Approval Card) */}
+          {/* 4. Blind-First Officer Decision Surface */}
           <form
             onSubmit={handleSaveVerification}
             className="space-y-4 rounded-xl border border-[#b6d8d2] bg-white p-4 sm:p-5"
@@ -581,7 +597,7 @@ export function VerificationDrawer({
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#efede6] pb-3">
               <div>
                 <h3 className="text-sm font-bold text-[#1a1c19]">
-                  3. Keputusan Verifikator &amp; Koreksi Data
+                  3. Penilaian Mandiri (Blind-First) &amp; Koreksi Data
                 </h3>
                 <p className="text-[11px] text-[#646964]">
                   Keputusan manusia bersifat otoritatif; sistem menghitung skor
@@ -614,14 +630,17 @@ export function VerificationDrawer({
               </div>
             </div>
 
-            {report.status === "submitted" && (
+            {report.status === "submitted" && !isAiVisible && (
               <CivicAlert
                 variant="warning"
-                title="Mitigasi Anchoring Bias — Pilih Nilai Secara Mandiri"
+                icon={<EyeOff className="h-4 w-4" />}
+                title="Mode Blind-First Anti-Anchoring Aktif"
               >
-                Nilai Kerusakan (K) dan Keselamatan (B) sengaja dikosongkan pada
-                laporan baru agar petugas menilai bukti foto &amp; daftar
-                periksa lebih dulu (termasuk skala antara 2 dan 4).
+                Estimasi angka K/B, penandaan kotak deteksi, dan komentar AI
+                sengaja disembunyikan terlebih dahulu. Pilih penilaian awal{" "}
+                <strong>K</strong> dan <strong>B</strong> berdasarkan foto
+                bukti, lalu buka telaah AI untuk membandingkan sebelum
+                menyimpan.
               </CivicAlert>
             )}
 
@@ -687,12 +706,74 @@ export function VerificationDrawer({
                 {finalB === 5 && (
                   <p className="mt-1.5 flex items-center gap-1 rounded-md bg-[#fdf2f2] px-2 py-1 text-[11px] font-semibold text-[#9f1d22] ring-1 ring-[#efcaca]">
                     <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-                    Mengaktifkan Jalur Darurat Keselamatan (B = 5) di puncak
-                    antrean
+                    Mengaktifkan Jalur Darurat Keselamatan (B = 5) · Catatan
+                    berita acara wajib diisi
                   </p>
                 )}
               </div>
+            </div>
 
+            {/* Blind-First Reveal Gate */}
+            <div className="rounded-lg border border-[#e7e4dc] bg-[#faf9f5] p-3.5">
+              {!isAiVisible ? (
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="text-xs">
+                    <div className="font-semibold text-[#1a1c19]">
+                      Telaah Teknis AI Terkunci (Anti-Anchoring)
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-[#646964]">
+                      {canRevealAi
+                        ? "Penilaian awal K dan B Anda telah dipilih. Anda kini dapat membuka telaah AI untuk pemeriksaan silang."
+                        : "Pilih nilai awal K dan B di atas terlebih dahulu agar tombol pembuka telaah AI aktif."}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!canRevealAi}
+                    onClick={() => setAiRevealed(true)}
+                    className="scope-press inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#134e4a] bg-[#eaf4f2] px-3.5 py-1.5 text-xs font-semibold text-[#134e4a] hover:bg-[#dceee9] disabled:cursor-not-allowed disabled:border-[#e2dfd6] disabled:bg-[#f1efe8] disabled:text-[#8b8f8b]"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    Buka Telaah AI Setelah Penilaian Awal
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {report.ai_recommended_k !== null && finalK !== null && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#e2dfd6] bg-white px-3 py-2 text-xs">
+                      <span className="font-medium text-[#535853]">
+                        Perbandingan Penilaian:
+                      </span>
+                      <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] tabular-nums">
+                        <span className="font-semibold text-[#134e4a]">
+                          Petugas: K={finalK} · B={finalB ?? "–"}
+                        </span>
+                        <span className="text-[#cfc9bc]">vs</span>
+                        <span className="text-[#535853]">
+                          AI: K={report.ai_recommended_k} · B=
+                          {report.ai_recommended_b ?? "–"}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                  <AiAnalysisPanel report={report} />
+                </div>
+              )}
+            </div>
+
+            {isFastTrackLowDamageAnomaly && (
+              <CivicAlert
+                variant="warning"
+                icon={<AlertTriangle className="h-4 w-4" />}
+                title={`Catatan Audit Otomatis: Fast-Track B = 5 pada K = ${finalK}`}
+              >
+                Sistem akan menandai kombinasi kerusakan ringan (K ≤ 2) dengan
+                darurat B = 5 pada log audit terbuka. Jelaskan dasar ancaman
+                jiwa secara spesifik di catatan petugas.
+              </CivicAlert>
+            )}
+
+            <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <div className="mb-1.5 flex items-center justify-between gap-2">
                   <label
@@ -749,9 +830,10 @@ export function VerificationDrawer({
                 </label>
                 <select
                   id="verify-tier"
-                  value={tier}
+                  disabled={isKorwilSession}
+                  value={isKorwilSession ? "korwil_3t" : tier}
                   onChange={(e) => setTier(e.target.value as VerificationTier)}
-                  className="min-h-10 w-full rounded-lg border border-[#cfc9bc] bg-white px-3 py-2 text-sm text-[#1a1c19]"
+                  className="min-h-10 w-full rounded-lg border border-[#cfc9bc] bg-white px-3 py-2 text-sm text-[#1a1c19] disabled:bg-[#f1efe8] disabled:text-[#535853]"
                 >
                   <option value="dinas_kabupaten">
                     Dinas Pendidikan Kabupaten (Verifikator Teknis)
@@ -769,13 +851,23 @@ export function VerificationDrawer({
                   className="mb-1.5 block text-xs font-semibold text-[#3d423d]"
                 >
                   Catatan Petugas / Berita Acara Ringkas
+                  {finalB === 5 && (
+                    <span className="ml-1.5 text-[#9f1d22]">
+                      (Wajib untuk Darurat B = 5)
+                    </span>
+                  )}
                 </label>
                 <textarea
                   id="verify-notes"
                   rows={2}
+                  required={finalB === 5}
                   value={officerNotes}
                   onChange={(e) => setOfficerNotes(e.target.value)}
-                  placeholder="Catat hasil pengecekan fisik di lapangan (catatan internal petugas Dinas/Korwil)..."
+                  placeholder={
+                    finalB === 5
+                      ? "Wajib jelaskan dasar bahaya kritis mengancam jiwa berdasarkan temuan lapangan..."
+                      : "Catat hasil pengecekan fisik di lapangan (berita acara verifikasi Dinas/Korwil)..."
+                  }
                   className="w-full rounded-lg border border-[#cfc9bc] bg-white p-2.5 text-sm text-[#1a1c19] placeholder:text-[#8b8f8b]"
                 />
               </div>
@@ -801,7 +893,7 @@ export function VerificationDrawer({
             </div>
           </form>
 
-          {/* 5. 5-Status Repair Lifecycle & Mandatory Post-Repair Proof */}
+          {/* 5. 5-Status Sequential Lifecycle & PhotoPrivacyEditor for Completion Proof */}
           <section className="space-y-4 rounded-xl border border-[#e2dfd6] bg-white p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-[#1a1c19]">
@@ -820,8 +912,21 @@ export function VerificationDrawer({
               completionPhotos={completionPhotos}
             />
 
-            {report.status !== "submitted" && (
-              <div className="space-y-3 border-t border-[#efede6] pt-4">
+            {report.status !== "submitted" && isKorwilSession && (
+              <CivicAlert
+                variant="info"
+                icon={<Lock className="h-4 w-4" />}
+                title="Transisi Tahap Anggaran & Selesai Khusus Admin Dinas Kabupaten"
+              >
+                Akun Korwil 3T berwenang pada verifikasi lapangan Lapis 1.
+                Pembaruan status <em>Dianggarkan</em>,{" "}
+                <em>Dalam Perbaikan</em>, hingga unggah foto <em>Selesai</em>{" "}
+                dilakukan oleh Admin Dinas Pendidikan Kabupaten.
+              </CivicAlert>
+            )}
+
+            {report.status !== "submitted" && !isKorwilSession && (
+              <div className="space-y-3.5 border-t border-[#efede6] pt-4">
                 <input
                   type="text"
                   value={statusNote}
@@ -830,100 +935,75 @@ export function VerificationDrawer({
                   className="min-h-10 w-full rounded-lg border border-[#cfc9bc] bg-white px-3 py-2 text-xs text-[#1a1c19] placeholder:text-[#8b8f8b]"
                 />
 
-                <div className="space-y-2.5 rounded-lg border border-[#e7e4dc] bg-[#faf9f5] p-3.5 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
+                {report.status !== "completed" && (
+                  <div className="space-y-2.5 rounded-xl border border-[#e7e4dc] bg-[#faf9f5] p-3.5">
+                    <div className="text-xs">
                       <div className="font-semibold text-[#1a1c19]">
-                        Foto Bukti Pasca-Perbaikan (Wajib untuk Status Selesai)
+                        Editor Foto Bukti Pasca-Perbaikan (Wajib untuk Status
+                        Selesai)
                       </div>
-                      <div className="mt-0.5 text-[#646964]">
-                        Minimal 1 foto hasil perbaikan lapangan (≤ 200 KB) ·{" "}
-                        <strong className="font-mono tabular-nums text-[#1a1c19]">
-                          {completionPhotos.length} foto
-                        </strong>{" "}
-                        terlampir
-                      </div>
+                      <p className="mt-0.5 text-[11px] text-[#646964]">
+                        Foto selesai melewati kompresi ≤ 200 KB, kuas sensor
+                        wajah lokal, serta penyaringan Dual-Gate VLM server
+                        untuk mencegah foto manusia atau bukti perbaikan fiktif.
+                      </p>
                     </div>
 
-                    <div>
-                      <input
-                        ref={completionFileRef}
-                        type="file"
-                        accept="image/*"
-                        onChange={handleCompletionFile}
-                        className="hidden"
-                      />
-                      <button
-                        type="button"
-                        disabled={uploadingComp || completionPhotos.length >= 5}
-                        onClick={() => completionFileRef.current?.click()}
-                        className="scope-press inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#cfc9bc] bg-white px-3 py-1.5 text-xs font-semibold text-[#1a1c19] hover:bg-[#f1efe8] disabled:opacity-50"
-                      >
-                        <Camera className="h-3.5 w-3.5 text-[#1b603b]" />
-                        {uploadingComp
-                          ? "Memproses..."
-                          : "Unggah Foto Selesai"}
-                      </button>
-                    </div>
+                    <PhotoPrivacyEditor
+                      photos={completionAsEditorPhotos}
+                      onChange={handleCompletionEditorChange}
+                      schoolName={school?.name}
+                      mode="completion"
+                      dataSource={dataSource}
+                      flaggedIndices={flaggedCompIndices}
+                      flaggedReasonLabel={flaggedCompLabel}
+                      onClearFlaggedIndex={(idx) =>
+                        setFlaggedCompIndices((prev) =>
+                          prev.filter((i) => i !== idx)
+                        )
+                      }
+                    />
                   </div>
-
-                  {completionPhotos.length >
-                    report.completion_photos_json.length && (
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      {completionPhotos.map((cp, idx) => (
-                        <div
-                          key={`draft-comp-${idx}`}
-                          className="inline-flex items-center gap-2 rounded-md border border-[#b8dfc6] bg-white px-2 py-1 text-[11px]"
-                        >
-                          <span className="font-mono tabular-nums text-[#1b603b]">
-                            Foto #{idx + 1} ({cp.size_kb} KB)
-                          </span>
-                          {idx >= report.completion_photos_json.length && (
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveCompletionDraft(idx)}
-                              aria-label={`Hapus draf foto selesai #${idx + 1}`}
-                              className="text-[#9f1d22] hover:opacity-80"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                )}
 
                 <div className="flex flex-wrap items-center gap-2">
                   {(["budgeted", "in_progress", "completed"] as const).map(
                     (st) => {
                       const isCurrent = report.status === st;
+                      const isAllowedNext = allowedNextStatuses.includes(st);
                       const needsPhoto =
                         st === "completed" && completionPhotos.length === 0;
+                      const isDisabled =
+                        isCurrent || !isAllowedNext || transitioning;
                       return (
                         <button
                           key={st}
                           type="button"
-                          disabled={isCurrent || transitioning}
+                          disabled={isDisabled}
                           onClick={() => handleTransitionStatus(st)}
                           title={
-                            needsPhoto
-                              ? "Unggah minimal 1 foto pasca-perbaikan terlebih dahulu"
-                              : undefined
+                            isCurrent
+                              ? "Tahap aktif saat ini"
+                              : !isAllowedNext
+                                ? `Transisi harus berurutan. Tahap berikutnya yang sah: ${allowedNextStatuses.map((s) => STATUS_LABELS[s]).join(", ") || "Sudah selesai"}`
+                                : needsPhoto
+                                  ? "Unggah minimal 1 foto pasca-perbaikan terlebih dahulu"
+                                  : undefined
                           }
                           className={cn(
                             "scope-press min-h-10 rounded-lg px-3.5 py-2 text-xs font-semibold",
-                            isCurrent
-                              ? "cursor-not-allowed bg-[#f1efe8] text-[#8b8f8b]"
+                            isCurrent || !isAllowedNext
+                              ? "cursor-not-allowed border border-[#efede6] bg-[#f1efe8] text-[#8b8f8b]"
                               : st === "completed"
                                 ? needsPhoto
                                   ? "border border-[#b8dfc6] bg-[#edf7f1] text-[#1b603b] hover:bg-[#dff1e5]"
                                   : "bg-[#1b603b] text-white hover:bg-[#144a2d]"
-                                : "border border-[#cfc9bc] bg-white text-[#1a1c19] hover:bg-[#f1efe8]"
+                                : "border border-[#134e4a] bg-[#eaf4f2] text-[#134e4a] hover:bg-[#dceee9]"
                           )}
                         >
-                          Ubah ke: {STATUS_LABELS[st]}
-                          {needsPhoto && " (Perlu Foto)"}
+                          {isAllowedNext ? "Lanjut ke: " : ""}
+                          {STATUS_LABELS[st]}
+                          {isAllowedNext && needsPhoto && " (Perlu Foto)"}
                         </button>
                       );
                     }

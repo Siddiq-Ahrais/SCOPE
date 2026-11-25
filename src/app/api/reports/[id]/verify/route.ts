@@ -90,6 +90,21 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     const report = normalizeReportRow(rawReport);
     const body = parsed.data;
 
+    // Anti-gaming Fast-Track guardrail (Poin 6): B=5 requires explicit officer justification
+    const resolvedOfficerNotes =
+      body.officer_notes !== undefined ? body.officer_notes : report.officer_notes;
+    if (
+      body.final_b === 5 &&
+      (!resolvedOfficerNotes || resolvedOfficerNotes.trim().length === 0)
+    ) {
+      return jsonError(
+        "Penetapan Jalur Darurat Keselamatan (B = 5 / Safety Fast-Track) wajib disertai catatan verifikasi petugas (officer_notes) yang menjelaskan dasar bahaya kritis.",
+        400,
+        { code: "FAST_TRACK_NOTES_REQUIRED" },
+        auth.rateLimit
+      );
+    }
+
     const affectedStudents = body.affected_students ?? report.affected_students;
     if (affectedStudents > school.student_count) {
       return jsonError(
@@ -146,8 +161,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         is_safety_fast_track: scored.is_safety_fast_track,
         ai_officer_agreed: aiOfficerAgreed,
         checklist_progress_json: body.checklist_progress_json,
-        officer_notes:
-          body.officer_notes !== undefined ? body.officer_notes : report.officer_notes,
+        officer_notes: resolvedOfficerNotes,
         status: nextStatus,
         verified_at: verifiedAt,
       })
@@ -164,13 +178,16 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       );
     }
 
-    const changedByRole =
-      body.changed_by_role ??
-      (verificationTier === "korwil_3t" ? "korwil_3t" : auth.role);
+    // Derive changed_by_role strictly from verified request auth.role (anti-spoofing)
+    const changedByRole = auth.role;
+    const isFastTrackLowDamageAnomaly = body.final_b === 5 && body.final_k <= 2;
 
-    const verificationSummaryNote =
-      body.officer_notes?.trim() ||
+    const baseVerificationNote =
+      resolvedOfficerNotes?.trim() ||
       `Terverifikasi (${verificationTier}) dengan K=${body.final_k}, B=${body.final_b}, siswa terdampak=${affectedStudents}, tunggu=${existingWaitMonths} bln.`;
+    const verificationSummaryNote = isFastTrackLowDamageAnomaly
+      ? `${baseVerificationNote} [Catatan Audit: Fast-Track B=5 ditetapkan pada K=${body.final_k}]`
+      : baseVerificationNote;
 
     await supabase.from("report_status_history").insert({
       report_id: report.id,
@@ -196,7 +213,15 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       }
     );
 
-    return jsonOk({ report: hydrated, weights }, 200, auth.rateLimit);
+    return jsonOk(
+      {
+        report: hydrated,
+        weights,
+        ...(isFastTrackLowDamageAnomaly ? { fast_track_anomaly_flag: true } : {}),
+      },
+      200,
+      auth.rateLimit
+    );
   } catch (err) {
     return jsonError(sanitizeServerError(err), 500, undefined, auth.rateLimit);
   }

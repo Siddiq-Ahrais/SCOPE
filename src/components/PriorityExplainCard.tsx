@@ -5,9 +5,11 @@ import {
   AlertTriangle,
   ChevronDown,
   Compass,
+  EyeOff,
   ShieldAlert,
   UserCheck,
 } from "lucide-react";
+import { AiAnalysisPanel } from "@/components/AiAnalysisPanel";
 import {
   CollapsibleDisclosure,
   PartitionBar,
@@ -33,6 +35,11 @@ export interface PriorityExplainCardProps {
   rank: number | null;
   footer?: React.ReactNode;
   defaultExpandedRubric?: boolean;
+  /**
+   * When true (used in /dinas triage for unverified submitted reports), hides AI's
+   * numeric K/B estimates and commentary until the officer opens Blind-First verification.
+   */
+  blindAiPreview?: boolean;
 }
 
 function ScoreMeter({
@@ -62,8 +69,9 @@ function ScoreMeter({
 }
 
 /**
- * Progressive-disclosure Priority Explainability Card (Cult UI ExpandableCard + Motion Primitives Disclosure).
- * Enforces strict max-2-badges-at-rest discipline with hairline metadata and collapsible K·B·D·T rubric.
+ * Progressive-disclosure Priority Explainability Card.
+ * Enforces strict max-2-badges-at-rest discipline, no "Menunggu" fallback pill,
+ * collapsible K·B·D·T rubric + structured 5-part AI technical commentary, and optional Blind-First masking.
  */
 export function PriorityExplainCard({
   report,
@@ -71,10 +79,13 @@ export function PriorityExplainCard({
   rank,
   footer,
   defaultExpandedRubric = false,
+  blindAiPreview = false,
 }: PriorityExplainCardProps) {
   const { weights } = useScopeStore();
   const [showRubric, setShowRubric] = useState(defaultExpandedRubric);
   const rubricId = useId();
+
+  const isBlindMasked = blindAiPreview && report.status === "submitted";
 
   const effectiveK = (report.final_k ?? report.ai_recommended_k ?? 1) as
     | 1
@@ -99,6 +110,8 @@ export function PriorityExplainCard({
     report.status === "submitted" && report.ai_recommended_b === 5;
   const isRemote3t =
     Boolean(school?.is_remote_3t) || report.verification_tier === "korwil_3t";
+  const hasOfficialRank =
+    typeof rank === "number" && Number.isFinite(rank) && rank > 0;
 
   // Badge #2 priority hierarchy: Fast-Track > Suspected Emergency > 3T > Manual Review
   const secondaryBadgeKind:
@@ -116,7 +129,6 @@ export function PriorityExplainCard({
           ? "manual_review"
           : null;
 
-  // Compact weighted contribution preview segments (normalized to 100%)
   const contributionSegments = useMemo<PartitionSegment[]>(() => {
     const kPart = weights.w_damage * effectiveK;
     const bPart = weights.w_safety * effectiveB;
@@ -156,6 +168,8 @@ export function PriorityExplainCard({
     ];
   }, [weights, effectiveK, effectiveB, report.score_d, report.score_t]);
 
+  const hasAiCommentary = Boolean(report.ai_hazard_summary) && !isBlindMasked;
+
   return (
     <article
       className={cn(
@@ -166,10 +180,15 @@ export function PriorityExplainCard({
       )}
     >
       <div className="space-y-3.5 p-4 sm:p-5">
-        {/* 1. Header Row: Rank + School Identity (Max 2 Badges) + Spring Score */}
+        {/* 1. Header Row: Optional Official Rank + School Identity (Max 2 Badges) + Spring Score */}
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex min-w-0 items-start gap-3">
-            {rank !== null ? (
+          <div
+            className={cn(
+              "flex min-w-0 items-start",
+              hasOfficialRank && "gap-3"
+            )}
+          >
+            {hasOfficialRank && (
               <div
                 className={cn(
                   "flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-lg font-mono tabular-nums",
@@ -182,10 +201,6 @@ export function PriorityExplainCard({
                   Urut
                 </span>
                 <span className="text-sm font-bold leading-none">#{rank}</span>
-              </div>
-            ) : (
-              <div className="mt-0.5 shrink-0 rounded-md bg-[#fef8ec] px-2.5 py-1 text-[11px] font-semibold text-[#8f510d] ring-1 ring-[#eed39d]">
-                Menunggu
               </div>
             )}
 
@@ -208,7 +223,7 @@ export function PriorityExplainCard({
                 {secondaryBadgeKind === "suspected" && (
                   <span className="inline-flex items-center gap-1 rounded-md bg-[#fef8ec] px-2 py-0.5 text-[11px] font-semibold text-[#8f510d] ring-1 ring-[#eed39d]">
                     <AlertTriangle className="h-3 w-3" />
-                    Dugaan Darurat
+                    {isBlindMasked ? "Prioritas Survei" : "Dugaan Darurat"}
                   </span>
                 )}
                 {secondaryBadgeKind === "remote_3t" && (
@@ -225,7 +240,7 @@ export function PriorityExplainCard({
                 )}
               </div>
 
-              {/* Hairline Metadata Sub-line + Secondary Signals as Dot + Text */}
+              {/* Hairline Metadata Sub-line */}
               <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#646964]">
                 <span className="font-mono font-medium tabular-nums text-[#535853]">
                   {report.report_code}
@@ -292,7 +307,7 @@ export function PriorityExplainCard({
                           className="h-1.5 w-1.5 rounded-full bg-[#8f510d]"
                         />
                         Telaah Manual
-                        {report.ai_confidence !== null && (
+                        {!isBlindMasked && report.ai_confidence !== null && (
                           <span className="font-mono tabular-nums opacity-80">
                             ({Math.round(report.ai_confidence * 100)}%)
                           </span>
@@ -304,168 +319,225 @@ export function PriorityExplainCard({
             </div>
           </div>
 
-          <div className="ml-auto text-right">
-            <div className="text-[11px] font-medium text-[#737873]">
-              {report.status === "submitted"
-                ? "Estimasi Awal"
-                : "Skor Prioritas"}
-            </div>
-            <div
-              className={cn(
-                "font-mono text-2xl font-bold leading-tight tracking-[-0.02em]",
-                report.is_safety_fast_track
-                  ? "text-[#9f1d22]"
-                  : "text-[#1a1c19]"
-              )}
-            >
-              <SpringNumber value={report.priority_score} decimals={2} />
-              <span className="font-sans text-xs font-normal text-[#737873]">
-                {" "}
-                / 5,00
-              </span>
-            </div>
+          <div className="ml-auto shrink-0 text-right">
+            {isBlindMasked ? (
+              <>
+                <div className="inline-flex items-center gap-1 text-[11px] font-medium text-[#737873]">
+                  <EyeOff className="h-3 w-3" />
+                  Blind-First
+                </div>
+                <div className="mt-0.5 text-sm font-semibold text-[#535853]">
+                  Belum Dinilai
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="text-[11px] font-medium text-[#737873]">
+                  {report.status === "submitted"
+                    ? "Estimasi Awal"
+                    : "Skor Prioritas"}
+                </div>
+                <div
+                  className={cn(
+                    "font-mono text-2xl font-bold leading-tight tracking-[-0.02em]",
+                    report.is_safety_fast_track
+                      ? "text-[#9f1d22]"
+                      : "text-[#1a1c19]"
+                  )}
+                >
+                  <SpringNumber value={report.priority_score} decimals={2} />
+                  <span className="font-sans text-xs font-normal text-[#737873]">
+                    {" "}
+                    / 5,00
+                  </span>
+                </div>
+              </>
+            )}
           </div>
         </div>
 
-        {/* 2. Plain-Language Deterministic Explainability Sentence (No heavy shaded box) */}
+        {/* 2. Plain-Language Deterministic Explainability Sentence */}
         <p className="border-l-2 border-[#134e4a] pl-3 text-xs leading-relaxed text-[#343834]">
-          {explanation}
+          {isBlindMasked
+            ? `Laporan ${CATEGORY_LABELS[report.category].toLowerCase()} pada ${school?.name ?? "sekolah"} berdampak pada ${report.affected_students} siswa (tunggu ${totalWait} bulan). Estimasi K dan B dari AI disembunyikan sementara (mode Blind-First) sampai petugas menilai foto bukti secara mandiri.`
+            : explanation}
         </p>
 
         {/* 3. Compact Contribution Strip + Progressive Disclosure Trigger */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#efede6] pt-3">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
-            <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold tabular-nums text-[#1a1c19]">
-              <span>K:{effectiveK}</span>
-              <span className="text-[#cfc9bc]">·</span>
-              <span className={effectiveB === 5 ? "text-[#9f1d22]" : undefined}>
-                B:{effectiveB}
-              </span>
-              <span className="text-[#cfc9bc]">·</span>
-              <span>D:{report.score_d}</span>
-              <span className="text-[#cfc9bc]">·</span>
-              <span>T:{report.score_t}</span>
-              <span
-                className={cn(
-                  "ml-1 rounded px-1.5 py-0.5 text-[10px] font-semibold",
-                  isFinal
-                    ? "bg-[#f1efe8] text-[#535853]"
-                    : "bg-[#fef8ec] text-[#8f510d]"
-                )}
-              >
-                {isFinal ? "Final" : "Est."}
-              </span>
-            </div>
-
-            <div className="w-28 sm:w-36">
-              <PartitionBar
-                segments={contributionSegments}
-                size="xs"
-                showLegend={false}
-                interactiveTooltip={false}
-              />
-            </div>
-          </div>
-
-          <button
-            type="button"
-            aria-expanded={showRubric}
-            aria-controls={rubricId}
-            onClick={() => setShowRubric((v) => !v)}
-            className="scope-press inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[#e2dfd6] bg-[#faf9f5] px-2.5 py-1 text-xs font-semibold text-[#535853] hover:border-[#cfc9bc] hover:bg-[#f1efe8] hover:text-[#1a1c19]"
-          >
-            <span>
-              {showRubric ? "Tutup Rincian Rubrik" : "Rincian Rubrik K·B·D·T"}
-            </span>
-            <ChevronDown
-              className={cn(
-                "h-3.5 w-3.5 transition-transform duration-200",
-                showRubric && "rotate-180"
-              )}
-            />
-          </button>
-        </div>
-
-        {/* 4. Collapsible 4-Parameter Rubric Grid (Permen PUPR 22/2018) */}
-        <CollapsibleDisclosure open={showRubric} id={rubricId}>
-          <div className="pt-1">
-            <div className="grid grid-cols-1 divide-y divide-[#efede6] rounded-lg border border-[#efede6] bg-[#faf9f5]/75 sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
-              <div className="p-3">
-                <div className="flex items-center justify-between text-[11px] text-[#646964]">
-                  <span className="font-medium">Kerusakan (K)</span>
-                  <span className="font-mono text-[10px] font-semibold text-[#535853]">
+            {isBlindMasked ? (
+              <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold tabular-nums text-[#535853]">
+                <span>K:–</span>
+                <span className="text-[#cfc9bc]">·</span>
+                <span>B:–</span>
+                <span className="text-[#cfc9bc]">·</span>
+                <span className="text-[#1a1c19]">D:{report.score_d}</span>
+                <span className="text-[#cfc9bc]">·</span>
+                <span className="text-[#1a1c19]">T:{report.score_t}</span>
+                <span className="ml-1 rounded bg-[#f1efe8] px-1.5 py-0.5 text-[10px] font-semibold text-[#535853]">
+                  Blind-First
+                </span>
+              </div>
+            ) : (
+              <>
+                <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold tabular-nums text-[#1a1c19]">
+                  <span>K:{effectiveK}</span>
+                  <span className="text-[#cfc9bc]">·</span>
+                  <span
+                    className={effectiveB === 5 ? "text-[#9f1d22]" : undefined}
+                  >
+                    B:{effectiveB}
+                  </span>
+                  <span className="text-[#cfc9bc]">·</span>
+                  <span>D:{report.score_d}</span>
+                  <span className="text-[#cfc9bc]">·</span>
+                  <span>T:{report.score_t}</span>
+                  <span
+                    className={cn(
+                      "ml-1 rounded px-1.5 py-0.5 text-[10px] font-semibold",
+                      isFinal
+                        ? "bg-[#f1efe8] text-[#535853]"
+                        : "bg-[#fef8ec] text-[#8f510d]"
+                    )}
+                  >
                     {isFinal ? "Final" : "Est."}
                   </span>
                 </div>
-                <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-[#1a1c19]">
-                  {effectiveK}
-                  <span className="text-xs font-normal text-[#737873]">/5</span>
-                </div>
-                <ScoreMeter value={effectiveK} />
-                <p className="mt-1.5 text-[11px] leading-snug text-[#646964]">
-                  {K_SCALE_LABELS[effectiveK]}
-                </p>
-              </div>
 
-              <div className="p-3">
-                <div className="flex items-center justify-between text-[11px] text-[#646964]">
-                  <span className="font-medium">Keselamatan (B)</span>
-                  <span className="font-mono text-[10px] font-semibold text-[#535853]">
-                    {report.final_b !== null ? "Final" : "Est."}
-                  </span>
+                <div className="w-28 sm:w-36">
+                  <PartitionBar
+                    segments={contributionSegments}
+                    size="xs"
+                    showLegend={false}
+                    interactiveTooltip={false}
+                  />
                 </div>
-                <div
-                  className={cn(
-                    "mt-0.5 font-mono text-sm font-bold tabular-nums",
-                    effectiveB === 5 ? "text-[#9f1d22]" : "text-[#1a1c19]"
-                  )}
-                >
-                  {effectiveB}
-                  <span className="text-xs font-normal text-[#737873]">/5</span>
-                </div>
-                <ScoreMeter value={effectiveB} urgent={effectiveB === 5} />
-                <p className="mt-1.5 text-[11px] leading-snug text-[#646964]">
-                  {B_SCALE_LABELS[effectiveB]}
-                </p>
-              </div>
-
-              <div className="p-3">
-                <div className="flex items-center justify-between text-[11px] text-[#646964]">
-                  <span className="font-medium">Siswa Terdampak (D)</span>
-                  <span className="font-mono text-[10px] tabular-nums text-[#535853]">
-                    {report.affected_students} anak
-                  </span>
-                </div>
-                <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-[#1a1c19]">
-                  {report.score_d}
-                  <span className="text-xs font-normal text-[#737873]">/5</span>
-                </div>
-                <ScoreMeter value={report.score_d} />
-                <p className="mt-1.5 text-[11px] leading-snug text-[#646964]">
-                  Pengguna ruang/fasilitas terdampak langsung (anti-bias rombel).
-                </p>
-              </div>
-
-              <div className="p-3">
-                <div className="flex items-center justify-between text-[11px] text-[#646964]">
-                  <span className="font-medium">Lama Tunggu (T)</span>
-                  <span className="font-mono text-[10px] tabular-nums text-[#535853]">
-                    {totalWait} bln
-                  </span>
-                </div>
-                <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-[#1a1c19]">
-                  {report.score_t}
-                  <span className="text-xs font-normal text-[#737873]">/5</span>
-                </div>
-                <ScoreMeter value={report.score_t} />
-                <p className="mt-1.5 text-[11px] leading-snug text-[#646964]">
-                  Akumulasi tunggu awal ({report.existing_wait_months} bln) + masa
-                  antrean sistem.
-                </p>
-              </div>
-            </div>
+              </>
+            )}
           </div>
-        </CollapsibleDisclosure>
+
+          {!isBlindMasked && (
+            <button
+              type="button"
+              aria-expanded={showRubric}
+              aria-controls={rubricId}
+              onClick={() => setShowRubric((v) => !v)}
+              className="scope-press inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[#e2dfd6] bg-[#faf9f5] px-2.5 py-1 text-xs font-semibold text-[#535853] hover:border-[#cfc9bc] hover:bg-[#f1efe8] hover:text-[#1a1c19]"
+            >
+              <span>
+                {showRubric
+                  ? "Tutup Rincian & Telaah"
+                  : hasAiCommentary
+                    ? "Rincian Rubrik & Telaah AI"
+                    : "Rincian Rubrik K·B·D·T"}
+              </span>
+              <ChevronDown
+                className={cn(
+                  "h-3.5 w-3.5 transition-transform duration-200",
+                  showRubric && "rotate-180"
+                )}
+              />
+            </button>
+          )}
+        </div>
+
+        {/* 4. Collapsible 4-Parameter Rubric Grid + 5-Part Structured AI Commentary */}
+        {!isBlindMasked && (
+          <CollapsibleDisclosure open={showRubric} id={rubricId}>
+            <div className="space-y-3 pt-1">
+              <div className="grid grid-cols-1 divide-y divide-[#efede6] rounded-lg border border-[#efede6] bg-[#faf9f5]/75 sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
+                <div className="p-3">
+                  <div className="flex items-center justify-between text-[11px] text-[#646964]">
+                    <span className="font-medium">Kerusakan (K)</span>
+                    <span className="font-mono text-[10px] font-semibold text-[#535853]">
+                      {isFinal ? "Final" : "Est."}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-[#1a1c19]">
+                    {effectiveK}
+                    <span className="text-xs font-normal text-[#737873]">
+                      /5
+                    </span>
+                  </div>
+                  <ScoreMeter value={effectiveK} />
+                  <p className="mt-1.5 text-[11px] leading-snug text-[#646964]">
+                    {K_SCALE_LABELS[effectiveK]}
+                  </p>
+                </div>
+
+                <div className="p-3">
+                  <div className="flex items-center justify-between text-[11px] text-[#646964]">
+                    <span className="font-medium">Keselamatan (B)</span>
+                    <span className="font-mono text-[10px] font-semibold text-[#535853]">
+                      {report.final_b !== null ? "Final" : "Est."}
+                    </span>
+                  </div>
+                  <div
+                    className={cn(
+                      "mt-0.5 font-mono text-sm font-bold tabular-nums",
+                      effectiveB === 5 ? "text-[#9f1d22]" : "text-[#1a1c19]"
+                    )}
+                  >
+                    {effectiveB}
+                    <span className="text-xs font-normal text-[#737873]">
+                      /5
+                    </span>
+                  </div>
+                  <ScoreMeter value={effectiveB} urgent={effectiveB === 5} />
+                  <p className="mt-1.5 text-[11px] leading-snug text-[#646964]">
+                    {B_SCALE_LABELS[effectiveB]}
+                  </p>
+                </div>
+
+                <div className="p-3">
+                  <div className="flex items-center justify-between text-[11px] text-[#646964]">
+                    <span className="font-medium">Siswa Terdampak (D)</span>
+                    <span className="font-mono text-[10px] tabular-nums text-[#535853]">
+                      {report.affected_students} anak
+                    </span>
+                  </div>
+                  <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-[#1a1c19]">
+                    {report.score_d}
+                    <span className="text-xs font-normal text-[#737873]">
+                      /5
+                    </span>
+                  </div>
+                  <ScoreMeter value={report.score_d} />
+                  <p className="mt-1.5 text-[11px] leading-snug text-[#646964]">
+                    Pengguna ruang/fasilitas terdampak langsung (anti-bias
+                    rombel).
+                  </p>
+                </div>
+
+                <div className="p-3">
+                  <div className="flex items-center justify-between text-[11px] text-[#646964]">
+                    <span className="font-medium">Lama Tunggu (T)</span>
+                    <span className="font-mono text-[10px] tabular-nums text-[#535853]">
+                      {totalWait} bln
+                    </span>
+                  </div>
+                  <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-[#1a1c19]">
+                    {report.score_t}
+                    <span className="text-xs font-normal text-[#737873]">
+                      /5
+                    </span>
+                  </div>
+                  <ScoreMeter value={report.score_t} />
+                  <p className="mt-1.5 text-[11px] leading-snug text-[#646964]">
+                    Akumulasi tunggu awal ({report.existing_wait_months} bln) +
+                    masa antrean sistem.
+                  </p>
+                </div>
+              </div>
+
+              {/* Structured 5-Part Indonesian AI Technical Commentary */}
+              {hasAiCommentary && (
+                <AiAnalysisPanel report={report} hideScoreChips={true} />
+              )}
+            </div>
+          </CollapsibleDisclosure>
+        )}
       </div>
 
       {footer && (

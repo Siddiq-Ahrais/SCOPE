@@ -1,10 +1,16 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   applySecurityHeaders,
   type RateLimitCheckResult,
 } from "@/lib/security";
+import {
+  getPublicPhotoRedaction,
+  isAiQuarantined,
+  parseAiAnalysisDetail,
+  PUBLIC_PHOTO_REDACTION_MESSAGES,
+} from "@/lib/ai-analysis";
 import {
   buildRankExplainability,
   DEFAULT_WEIGHTS,
@@ -44,6 +50,10 @@ export function jsonError(
     NextResponse.json({ error, ...(extra ?? {}) }, { status }),
     rateLimit
   );
+}
+
+export function computeBufferSha256(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex");
 }
 
 export function generateReportCode(now: Date = new Date()): string {
@@ -171,6 +181,8 @@ export function hydrateReportWithSchool(
     school_name: school.name,
   });
 
+  const quarantined = isAiQuarantined(report);
+
   return {
     ...report,
     score_d: scored.score_d,
@@ -185,6 +197,8 @@ export function hydrateReportWithSchool(
     is_suspected_emergency: scored.is_suspected_emergency,
     rank,
     rank_explanation,
+    ai_analysis_detail: quarantined ? null : parseAiAnalysisDetail(report.ai_hazard_summary),
+    ai_quarantined: quarantined,
   };
 }
 
@@ -206,6 +220,10 @@ export function toPublicReportItem(
     school_name: report.school.name,
   });
 
+  // Dual-Gate fail-closed: never leak unscreened (AI fallback) or quarantined photos publicly
+  const photoRedaction = getPublicPhotoRedaction(report);
+  const isQuarantined = photoRedaction === "ai_quarantine";
+
   return {
     id: report.id,
     report_code: report.report_code,
@@ -216,15 +234,20 @@ export function toPublicReportItem(
     description: report.description,
     affected_students: report.affected_students,
     total_waiting_months: report.total_waiting_months,
-    photos_json: report.photos_json,
+    photos_json: photoRedaction ? [] : report.photos_json,
     completion_photos_json: report.completion_photos_json,
     location_verified: report.location_verified,
     needs_field_verification: report.needs_field_verification,
     distance_from_school_m: report.distance_from_school_m,
     verification_tier: report.verification_tier,
     ai_severity: report.ai_severity,
-    ai_hazard_summary: report.ai_hazard_summary,
-    ai_detections_json: report.ai_detections_json,
+    ai_hazard_summary: isQuarantined
+      ? PUBLIC_PHOTO_REDACTION_MESSAGES.ai_quarantine
+      : report.ai_hazard_summary,
+    ai_analysis_detail: isQuarantined
+      ? null
+      : (report.ai_analysis_detail ?? parseAiAnalysisDetail(report.ai_hazard_summary)),
+    ai_detections_json: photoRedaction ? [] : report.ai_detections_json,
     final_k: report.final_k,
     final_b: report.final_b,
     score_d: report.score_d,
@@ -247,5 +270,10 @@ export function toPublicReportItem(
       is_remote_3t: report.school.is_remote_3t,
     },
     status_history: report.status_history ?? [],
+    photos_redacted: photoRedaction !== null,
+    photos_redaction_reason: photoRedaction,
+    photos_redaction_message: photoRedaction
+      ? PUBLIC_PHOTO_REDACTION_MESSAGES[photoRedaction]
+      : null,
   };
 }

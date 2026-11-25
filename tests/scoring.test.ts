@@ -4,16 +4,21 @@ import {
   calculatePriorityScore,
   calculateTotalWaitingMonths,
   computeAiOfficerAgreed,
+  computeWeightRankShiftPreview,
   DEFAULT_WEIGHTS,
   evaluateReportScoring,
+  getAllowedNextStatuses,
+  isAllowedStatusTransition,
   mapStudentsToScoreD,
   mapWaitMonthsToScoreT,
   partitionPublicReports,
   sortInternalTriageReports,
   sortOfficialRankedReports,
+  UI_WEIGHT_CHANGE_REASON_MIN_LENGTH,
   validateWeights,
   type RankableReport,
 } from "@/lib/scoring";
+import { SEED_REPORTS } from "@/lib/mock-data";
 
 describe("SCOPE Deterministic Priority Engine (PRD v2.0)", () => {
   describe("Rubric Mapping (D and T)", () => {
@@ -310,6 +315,57 @@ describe("SCOPE Deterministic Priority Engine (PRD v2.0)", () => {
       });
       expect(pendingCard).toContain("Menunggu Verifikasi");
       expect(pendingCard).toContain("Dugaan Darurat");
+    });
+
+    it("enforces sequential report lifecycle transitions (anti-gaming state machine)", () => {
+      expect(isAllowedStatusTransition("submitted", "verified")).toBe(true);
+      expect(isAllowedStatusTransition("verified", "budgeted")).toBe(true);
+      expect(isAllowedStatusTransition("budgeted", "in_progress")).toBe(true);
+      expect(isAllowedStatusTransition("in_progress", "completed")).toBe(true);
+
+      // Disallowed jumps and regressions
+      expect(isAllowedStatusTransition("verified", "completed")).toBe(false);
+      expect(isAllowedStatusTransition("verified", "in_progress")).toBe(false);
+      expect(isAllowedStatusTransition("budgeted", "completed")).toBe(false);
+      expect(isAllowedStatusTransition("in_progress", "budgeted")).toBe(false);
+      expect(getAllowedNextStatuses("completed")).toEqual([]);
+    });
+
+    it("computes deterministic Rank-Shift Impact Preview when adjusting priority weights", () => {
+      expect(UI_WEIGHT_CHANGE_REASON_MIN_LENGTH).toBeGreaterThanOrEqual(15);
+
+      const now = new Date("2026-11-25T00:00:00Z");
+      const noChange = computeWeightRankShiftPreview(
+        SEED_REPORTS,
+        DEFAULT_WEIGHTS,
+        DEFAULT_WEIGHTS,
+        now
+      );
+      // Only officially ranked reports (4 verified/in_progress/completed out of 5 seed reports)
+      expect(noChange).toHaveLength(4);
+      expect(noChange.every((item) => item.rank_delta === 0 && item.score_delta === 0)).toBe(true);
+      expect(noChange[0].report_id).toBe("rep-001"); // Fast-Track pinned at #1
+
+      // Shift weight toward students (0.25) and waiting (0.15) within guardrails (K+B=60%)
+      const shifted = computeWeightRankShiftPreview(
+        SEED_REPORTS,
+        DEFAULT_WEIGHTS,
+        { w_damage: 0.3, w_safety: 0.3, w_students: 0.25, w_waiting: 0.15 },
+        now
+      );
+      expect(shifted).toHaveLength(4);
+      // Fast-Track rep-001 remains pinned at #1 regardless of linear weights
+      expect(shifted[0].report_id).toBe("rep-001");
+      expect(shifted[0].is_safety_fast_track).toBe(true);
+
+      // rep-004 (D=3, T=3) vs rep-002 (K=5, B=4, D=1, T=1) score shifts deterministically
+      const rep002 = shifted.find((i) => i.report_id === "rep-002");
+      const rep004 = shifted.find((i) => i.report_id === "rep-004");
+      expect(rep002).toBeDefined();
+      expect(rep004).toBeDefined();
+      expect(rep002!.new_score).toBe(3.1); // 0.3*5 + 0.3*4 + 0.25*1 + 0.15*1 = 3.10
+      expect(rep002!.score_delta).toBeLessThan(0);
+      expect(rep004!.new_score).toBe(3.0); // 0.3*3 + 0.3*3 + 0.25*3 + 0.15*3 = 3.00
     });
   });
 });

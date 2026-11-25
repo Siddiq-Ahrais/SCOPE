@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vitest";
+import { parseAiAnalysisDetail } from "@/lib/ai-analysis";
+import { SEED_REPORTS } from "@/lib/mock-data";
 import { STATUS_ORDER } from "@/lib/scoring";
-import { STATUS_DOT_COLORS, clampNumber, formatScoreId } from "@/lib/utils";
+import type { RoleType } from "@/lib/types";
+import {
+  STATUS_DOT_COLORS,
+  clampNumber,
+  escapeCsvCell,
+  formatActorRoleLabel,
+  formatScoreId,
+} from "@/lib/utils";
 
-describe("SCOPE UI Utility Helpers (Stage 2/3)", () => {
+describe("SCOPE UI Utility Helpers & Seed Commentary Integrity", () => {
   it("clampNumber membatasi nilai pada rentang [min, max]", () => {
     expect(clampNumber(50, 2, 98)).toBe(50);
     expect(clampNumber(-10, 0, 100)).toBe(0);
@@ -26,5 +35,47 @@ describe("SCOPE UI Utility Helpers (Stage 2/3)", () => {
     expect(formatScoreId(3.45, 2)).toBe("3,45");
     expect(formatScoreId(1, 2)).toBe("1,00");
     expect(formatScoreId(14.5, 1)).toBe("14,5");
+  });
+
+  it("formatActorRoleLabel mencakup seluruh 4 peran RBAC frontend & backend", () => {
+    const allRoles: RoleType[] = [
+      "kepala_sekolah",
+      "korwil_3t",
+      "admin_dinas",
+      "publik",
+    ];
+    for (const role of allRoles) {
+      expect(formatActorRoleLabel(role).length).toBeGreaterThan(0);
+    }
+    expect(formatActorRoleLabel("kepala_sekolah")).toBe("Kepala Sekolah");
+    expect(formatActorRoleLabel("korwil_3t")).toBe("Korwil 3T");
+    expect(formatActorRoleLabel("admin_dinas")).toBe("Admin Dinas");
+    expect(formatActorRoleLabel("publik")).toBe("Publik");
+  });
+
+  it("escapeCsvCell melindungi tanda koma, kutip ganda, newline, dan formula injection", () => {
+    expect(escapeCsvCell("SDN Budiasih")).toBe("SDN Budiasih");
+    expect(escapeCsvCell("Atap, Plafon")).toBe('"Atap, Plafon"');
+    expect(escapeCsvCell('Catatan "Darurat"')).toBe('"Catatan ""Darurat"""');
+    expect(escapeCsvCell("=CMD|' /C calc'!A0")).toBe("'=CMD|' /C calc'!A0");
+    expect(escapeCsvCell("+123")).toBe("'+123");
+    expect(escapeCsvCell(null)).toBe("");
+  });
+
+  it("seluruh SEED_REPORTS memuat telaah teknis AI 5 bagian lengkap dan checklist konsisten", () => {
+    expect(SEED_REPORTS.length).toBe(5);
+    for (const report of SEED_REPORTS) {
+      const detail = parseAiAnalysisDetail(report.ai_hazard_summary);
+      expect(detail).not.toBeNull();
+      expect(detail!.visual_observation.length).toBeGreaterThan(20);
+      expect(detail!.k_rationale.length).toBeGreaterThan(20);
+      expect(detail!.safety_risk_b.length).toBeGreaterThan(20);
+      expect(detail!.interim_mitigation.length).toBeGreaterThan(20);
+      expect(detail!.visual_limitations.length).toBeGreaterThan(20);
+      expect(report.ai_checklist_json.length).toBeGreaterThanOrEqual(3);
+      expect(report.checklist_progress_json.length).toBe(
+        report.ai_checklist_json.length
+      );
+    }
   });
 });

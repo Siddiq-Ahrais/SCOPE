@@ -14,6 +14,7 @@ import {
   Send,
   ShieldCheck,
 } from "lucide-react";
+import { AiAnalysisPanel } from "@/components/AiAnalysisPanel";
 import {
   CivicAlert,
   CivicDialog,
@@ -54,14 +55,36 @@ interface ReportFormProps {
   onProgressChange?: (progress: ReportFormProgress) => void;
 }
 
+type PhotoRejectionKind =
+  | "privacy_face"
+  | "privacy_human"
+  | "irrelevant"
+  | "duplicate"
+  | null;
+
 /**
- * Sectioned field report form with keyboard-navigable CommandCombobox (`/` shortcut),
- * live SpringNumber D-score readout, 3-layer face privacy workflow, and non-blocking 500m GPS guardrail.
+ * Sectioned field report form with NPSN session lock for Kepala Sekolah,
+ * keyboard-navigable CommandCombobox, Dual-Gate HTTP 422 handling,
+ * 5-part AI technical feedback, and demo-only GPS simulation controls.
  */
 export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
-  const { schools, schoolMap, submitReport, setRole } = useScopeStore();
+  const {
+    schools,
+    schoolMap,
+    session,
+    dataSource,
+    submitReport,
+    setRole,
+  } = useScopeStore();
 
-  const [schoolId, setSchoolId] = useState(schools[0]?.id ?? "");
+  const isSchoolLockedBySession =
+    session.authenticated &&
+    session.role === "kepala_sekolah" &&
+    Boolean(session.schoolId && schoolMap.has(session.schoolId));
+
+  const [schoolId, setSchoolId] = useState(
+    (isSchoolLockedBySession && session.schoolId) || schools[0]?.id || ""
+  );
   const [category, setCategory] = useState<DamageCategory>("atap");
   const [damageScope, setDamageScope] = useState<DamageScope>("ruang_tertentu");
   const [affectedStudents, setAffectedStudents] = useState<number>(28);
@@ -83,7 +106,7 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
   const [attestDataTruth, setAttestDataTruth] = useState(false);
   const [attestPrivacySafe, setAttestPrivacySafe] = useState(false);
 
-  // Error states (Validation, HTTP 409 duplicate, HTTP 422 face-detected)
+  // Error states (Validation, HTTP 409 duplicate, HTTP 422 Dual-Gate)
   const [formErrors, setFormErrors] = useState<string[]>([]);
   const [conflictInfo, setConflictInfo] = useState<{
     code: string;
@@ -91,6 +114,11 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
     message: string;
   } | null>(null);
   const [flaggedPhotoIndices, setFlaggedPhotoIndices] = useState<number[]>([]);
+  const [photoRejectionKind, setPhotoRejectionKind] =
+    useState<PhotoRejectionKind>(null);
+  const [photoRejectionMessage, setPhotoRejectionMessage] = useState<
+    string | null
+  >(null);
   const [openBlurRequest, setOpenBlurRequest] = useState<{
     index: number;
     nonce: number;
@@ -98,6 +126,23 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
 
   const [submittedResult, setSubmittedResult] = useState<Report | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  // Auto-bind schoolId whenever Kepala Sekolah session binds to a school
+  useEffect(() => {
+    if (
+      session.authenticated &&
+      session.role === "kepala_sekolah" &&
+      session.schoolId
+    ) {
+      const bound = schoolMap.get(session.schoolId);
+      if (bound) {
+        setSchoolId(bound.id);
+        setAffectedStudents((prev) =>
+          prev > bound.student_count ? bound.student_count : prev
+        );
+      }
+    }
+  }, [session.authenticated, session.role, session.schoolId, schoolMap]);
 
   const schoolOptions = useMemo<CommandComboboxOption[]>(
     () =>
@@ -113,12 +158,16 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
     [schools]
   );
 
+  const effectiveSchoolId =
+    isSchoolLockedBySession && session.schoolId ? session.schoolId : schoolId;
+
   const selectedSchool = useMemo(
-    () => schoolMap.get(schoolId) ?? schools[0],
-    [schoolMap, schoolId, schools]
+    () => schoolMap.get(effectiveSchoolId) ?? schools[0],
+    [schoolMap, effectiveSchoolId, schools]
   );
 
   const handleSelectSchool = (nextId: string) => {
+    if (isSchoolLockedBySession) return;
     setSchoolId(nextId);
     setConflictInfo(null);
     const found = schoolMap.get(nextId);
@@ -194,7 +243,7 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
   };
 
   const handleSimulateGps = (mode: "near" | "far") => {
-    if (!selectedSchool) return;
+    if (!selectedSchool || dataSource !== "demo") return;
     if (mode === "near") {
       setLat(Number((selectedSchool.latitude + 0.0004).toFixed(6)));
       setLng(Number((selectedSchool.longitude + 0.0003).toFixed(6)));
@@ -232,7 +281,7 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
 
     if (flaggedPhotoIndices.length > 0) {
       errs.push(
-        `Masih ada foto yang perlu disensor wajahnya (Foto #${flaggedPhotoIndices.map((i) => i + 1).join(", #")}).`
+        `Masih ada foto yang perlu diperbaiki/diganti sebelum dikirim (Foto #${flaggedPhotoIndices.map((i) => i + 1).join(", #")}).`
       );
     }
 
@@ -294,18 +343,38 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
             status: result.existingStatus ?? "submitted",
             message: result.error,
           });
+          setPhotoRejectionKind(null);
+          setPhotoRejectionMessage(null);
+          setFlaggedPhotoIndices([]);
           setFormErrors([]);
         } else if (
           result.statusCode === 422 ||
-          result.code === "PRIVACY_FACE_DETECTED"
+          result.code === "PRIVACY_FACE_DETECTED" ||
+          result.code === "PRIVACY_HUMAN_SUBJECT" ||
+          result.code === "IRRELEVANT_PHOTO" ||
+          result.code === "DUPLICATE_PHOTO_HASH"
         ) {
           const indices =
             result.flaggedPhotoIndices && result.flaggedPhotoIndices.length > 0
               ? result.flaggedPhotoIndices
               : [0];
+          const kind: PhotoRejectionKind =
+            result.code === "PRIVACY_HUMAN_SUBJECT"
+              ? "privacy_human"
+              : result.code === "IRRELEVANT_PHOTO" ||
+                  result.outcome === "rejected_irrelevant"
+                ? "irrelevant"
+                : result.code === "DUPLICATE_PHOTO_HASH"
+                  ? "duplicate"
+                  : "privacy_face";
+
           setFlaggedPhotoIndices(indices);
-          setFormErrors([result.error]);
+          setPhotoRejectionKind(kind);
+          setPhotoRejectionMessage(result.error);
+          setFormErrors([]);
         } else {
+          setPhotoRejectionKind(null);
+          setPhotoRejectionMessage(null);
           setFormErrors([result.error]);
         }
         return;
@@ -313,6 +382,8 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
 
       setConflictInfo(null);
       setFlaggedPhotoIndices([]);
+      setPhotoRejectionKind(null);
+      setPhotoRejectionMessage(null);
       setFormErrors([]);
       setSubmittedResult(result.report);
     } finally {
@@ -328,7 +399,18 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
     setFormErrors([]);
     setConflictInfo(null);
     setFlaggedPhotoIndices([]);
+    setPhotoRejectionKind(null);
+    setPhotoRejectionMessage(null);
   };
+
+  const flaggedBadgeLabel =
+    photoRejectionKind === "privacy_human"
+      ? "Subjek Manusia"
+      : photoRejectionKind === "irrelevant"
+        ? "Foto Tidak Relevan"
+        : photoRejectionKind === "duplicate"
+          ? "Foto Duplikat"
+          : "Wajah Terdeteksi";
 
   if (submittedResult) {
     const school = schoolMap.get(submittedResult.school_id);
@@ -372,11 +454,11 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
               </div>
             </div>
             <div className="p-3.5">
-              <div className="text-[#646964]">Telaah Awal Foto</div>
+              <div className="text-[#646964]">Status Telaah Visual</div>
               <div className="mt-1 font-mono font-semibold tabular-nums text-[#1a1c19]">
-                {submittedResult.ai_severity ?? "Manual"} (Est. K=
-                {submittedResult.ai_recommended_k ?? "–"}, B=
-                {submittedResult.ai_recommended_b ?? "–"})
+                {submittedResult.ai_status === "fallback_manual"
+                  ? "Telaah Manual Petugas"
+                  : `${submittedResult.ai_severity ?? "Selesai"} (Est. K=${submittedResult.ai_recommended_k ?? "–"}, B=${submittedResult.ai_recommended_b ?? "–"})`}
               </div>
             </div>
             <div className="p-3.5">
@@ -390,12 +472,7 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
             </div>
           </div>
 
-          {submittedResult.ai_hazard_summary && (
-            <p className="border-l-2 border-[#134e4a] pl-3.5 text-xs leading-relaxed text-[#343834]">
-              <strong className="text-[#1a1c19]">Catatan Telaah Awal:</strong>{" "}
-              {submittedResult.ai_hazard_summary}
-            </p>
-          )}
+          <AiAnalysisPanel report={submittedResult} />
 
           <DamageOverlayImage
             photos={submittedResult.photos_json}
@@ -405,7 +482,9 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
           <div className="flex flex-wrap items-center gap-2.5 border-t border-[#efede6] pt-4">
             <Link
               href="/dinas"
-              onClick={() => setRole("admin_dinas")}
+              onClick={() => {
+                if (!session.authenticated) setRole("admin_dinas");
+              }}
               className="scope-press inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#134e4a] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0e3b38]"
             >
               Buka di Dasbor Verifikasi Dinas
@@ -413,7 +492,6 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
             </Link>
             <Link
               href="/publik"
-              onClick={() => setRole("publik")}
               className="scope-press inline-flex min-h-10 items-center rounded-lg border border-[#cfc9bc] bg-white px-4 py-2 text-xs font-semibold text-[#1a1c19] hover:bg-[#f1efe8]"
             >
               Pantau di Papan Publik
@@ -429,14 +507,16 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
       onSubmit={handleValidateBeforeAttest}
       className="divide-y divide-[#efede6] overflow-hidden rounded-xl border border-[#e2dfd6] bg-white"
     >
-      {/* Section 01: School Identity via Unified Keyboard CommandCombobox */}
+      {/* Section 01: School Identity (Auto-Locked for Logged-In Kepala Sekolah) */}
       <fieldset id="step-sekolah" className="space-y-3.5 p-5 sm:p-6">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <legend className="text-sm font-bold text-[#1a1c19]">
             <span className="mr-2 rounded bg-[#eaf4f2] px-1.5 py-0.5 font-mono text-xs text-[#134e4a]">
               01
             </span>
-            Pilih SD Negeri
+            {isSchoolLockedBySession
+              ? "Identitas SD Negeri (Terkunci Sesi NPSN)"
+              : "Pilih SD Negeri"}
           </legend>
           <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#646964]">
             <Lock className="h-3 w-3 text-[#134e4a]" />
@@ -444,38 +524,71 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
           </span>
         </div>
 
-        <CommandCombobox
-          options={schoolOptions}
-          value={selectedSchool?.id ?? ""}
-          onChange={handleSelectSchool}
-          placeholder="Cari nama SD Negeri, kecamatan, atau ketik NPSN (tekan /)..."
-          enableSlashShortcut={true}
-        />
-
-        {selectedSchool && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[#535853]">
-            <span>
-              NPSN{" "}
-              <strong className="font-mono tabular-nums text-[#1a1c19]">
-                {selectedSchool.npsn}
-              </strong>
+        {isSchoolLockedBySession && selectedSchool ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#b6d8d2] bg-[#eaf4f2]/50 px-4 py-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-bold text-[#1a1c19]">
+                  {selectedSchool.name}
+                </span>
+                <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-[#535853] ring-1 ring-[#e2dfd6]">
+                  NPSN {selectedSchool.npsn}
+                </span>
+                {selectedSchool.is_remote_3t && (
+                  <span className="inline-flex items-center gap-1 rounded bg-[#f2f3fb] px-2 py-0.5 text-[10px] font-semibold text-[#3b428a] ring-1 ring-[#cfd3ee]">
+                    <Compass className="h-3 w-3" />
+                    Wilayah 3T
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 text-xs text-[#535853]">
+                {selectedSchool.district} · Total siswa terdaftar:{" "}
+                <strong className="font-mono tabular-nums text-[#1a1c19]">
+                  {selectedSchool.student_count} siswa
+                </strong>
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1 rounded-md bg-white px-2.5 py-1 text-[11px] font-semibold text-[#134e4a] ring-1 ring-[#b6d8d2]">
+              <Lock className="h-3 w-3" />
+              Terikat Akun Kepsek
             </span>
-            <span>·</span>
-            <span>{selectedSchool.district}</span>
-            <span>·</span>
-            <span>
-              Total terdaftar:{" "}
-              <strong className="font-mono tabular-nums text-[#1a1c19]">
-                {selectedSchool.student_count} siswa
-              </strong>
-            </span>
-            {selectedSchool.is_remote_3t && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-[#f2f3fb] px-2 py-0.5 text-[11px] font-semibold text-[#3b428a] ring-1 ring-[#cfd3ee]">
-                <Compass className="h-3 w-3" />
-                Wilayah 3T · Jalur Korwil
-              </span>
-            )}
           </div>
+        ) : (
+          <>
+            <CommandCombobox
+              options={schoolOptions}
+              value={selectedSchool?.id ?? ""}
+              onChange={handleSelectSchool}
+              placeholder="Cari nama SD Negeri, kecamatan, atau ketik NPSN (tekan /)..."
+              enableSlashShortcut={true}
+            />
+
+            {selectedSchool && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[#535853]">
+                <span>
+                  NPSN{" "}
+                  <strong className="font-mono tabular-nums text-[#1a1c19]">
+                    {selectedSchool.npsn}
+                  </strong>
+                </span>
+                <span>·</span>
+                <span>{selectedSchool.district}</span>
+                <span>·</span>
+                <span>
+                  Total terdaftar:{" "}
+                  <strong className="font-mono tabular-nums text-[#1a1c19]">
+                    {selectedSchool.student_count} siswa
+                  </strong>
+                </span>
+                {selectedSchool.is_remote_3t && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-[#f2f3fb] px-2 py-0.5 text-[11px] font-semibold text-[#3b428a] ring-1 ring-[#cfd3ee]">
+                    <Compass className="h-3 w-3" />
+                    Wilayah 3T · Jalur Korwil
+                  </span>
+                )}
+              </div>
+            )}
+          </>
         )}
       </fieldset>
 
@@ -628,7 +741,7 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
         </div>
       </fieldset>
 
-      {/* Section 03: Multi-Photo Evidence & Layer-1 Privacy */}
+      {/* Section 03: Multi-Photo Evidence & Dual-Gate Privacy */}
       <fieldset id="step-foto" className="space-y-3.5 p-5 sm:p-6">
         <legend className="text-sm font-bold text-[#1a1c19]">
           <span className="mr-2 rounded bg-[#eaf4f2] px-1.5 py-0.5 font-mono text-xs text-[#134e4a]">
@@ -641,10 +754,20 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
           photos={photos}
           onChange={setPhotos}
           schoolName={selectedSchool?.name}
+          mode="damage"
+          dataSource={dataSource}
           flaggedIndices={flaggedPhotoIndices}
-          onClearFlaggedIndex={(idx) =>
-            setFlaggedPhotoIndices((prev) => prev.filter((i) => i !== idx))
-          }
+          flaggedReasonLabel={flaggedBadgeLabel}
+          onClearFlaggedIndex={(idx) => {
+            setFlaggedPhotoIndices((prev) => {
+              const next = prev.filter((i) => i !== idx);
+              if (next.length === 0) {
+                setPhotoRejectionKind(null);
+                setPhotoRejectionMessage(null);
+              }
+              return next;
+            });
+          }}
           openBlurRequest={openBlurRequest}
         />
 
@@ -689,25 +812,28 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
             {gpsLoading ? "Mengambil lokasi..." : "Ambil Lokasi Saat Ini"}
           </button>
 
-          <div className="flex flex-wrap items-center gap-1.5 sm:border-l sm:border-[#e2dfd6] sm:pl-2.5">
-            <span className="text-[11px] font-medium text-[#737873]">
-              Simulasi uji:
-            </span>
-            <button
-              type="button"
-              onClick={() => handleSimulateGps("near")}
-              className="scope-press min-h-9 rounded-lg border border-[#b8dfc6] bg-[#edf7f1] px-2.5 py-1.5 text-xs font-semibold text-[#1b603b] hover:bg-[#dff1e5]"
-            >
-              Area Sekolah (≤ 500 m)
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSimulateGps("far")}
-              className="scope-press min-h-9 rounded-lg border border-[#eed39d] bg-[#fef8ec] px-2.5 py-1.5 text-xs font-semibold text-[#8f510d] hover:bg-[#fcefda]"
-            >
-              Titik Sinyal Desa (&gt; 500 m)
-            </button>
-          </div>
+          {/* GPS Simulation strictly hidden in API production mode (Task 7 anti-spoofing) */}
+          {dataSource === "demo" && (
+            <div className="flex flex-wrap items-center gap-1.5 sm:border-l sm:border-[#e2dfd6] sm:pl-2.5">
+              <span className="text-[11px] font-medium text-[#737873]">
+                Simulasi mode demo:
+              </span>
+              <button
+                type="button"
+                onClick={() => handleSimulateGps("near")}
+                className="scope-press min-h-9 rounded-lg border border-[#b8dfc6] bg-[#edf7f1] px-2.5 py-1.5 text-xs font-semibold text-[#1b603b] hover:bg-[#dff1e5]"
+              >
+                Area Sekolah (≤ 500 m)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSimulateGps("far")}
+                className="scope-press min-h-9 rounded-lg border border-[#eed39d] bg-[#fef8ec] px-2.5 py-1.5 text-xs font-semibold text-[#8f510d] hover:bg-[#fcefda]"
+              >
+                Titik Sinyal Desa (&gt; 500 m)
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Semantic GPS Alert */}
@@ -770,34 +896,48 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
           </CivicAlert>
         )}
 
-        {flaggedPhotoIndices.length > 0 && (
+        {flaggedPhotoIndices.length > 0 && photoRejectionKind && (
           <CivicAlert
             variant="error"
-            title="Perlindungan Privasi Siswa (Lapis 2): Wajah terdeteksi pada foto"
+            title={
+              photoRejectionKind === "privacy_face"
+                ? "Gerbang A — Privasi Siswa: Wajah belum disensor terdeteksi (HTTP 422)"
+                : photoRejectionKind === "privacy_human"
+                  ? "Gerbang A — Anti-Subjek Manusia: Foto berfokus pada orang/potret (HTTP 422)"
+                  : photoRejectionKind === "irrelevant"
+                    ? "Gerbang B — Relevansi Sarpras: Foto bukan kerusakan fasilitas sekolah (HTTP 422)"
+                    : "Foto Duplikat Terdeteksi"
+            }
             action={
-              <div className="flex flex-wrap gap-1.5">
-                {flaggedPhotoIndices.map((idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() =>
-                      setOpenBlurRequest({ index: idx, nonce: Date.now() })
-                    }
-                    className="scope-press inline-flex items-center gap-1 rounded-lg bg-[#9f1d22] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#7d171b]"
-                  >
-                    <Paintbrush className="h-3.5 w-3.5" />
-                    Buka Sensor Foto #{idx + 1}
-                  </button>
-                ))}
-              </div>
+              photoRejectionKind === "privacy_face" ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {flaggedPhotoIndices.map((idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() =>
+                        setOpenBlurRequest({ index: idx, nonce: Date.now() })
+                      }
+                      className="scope-press inline-flex items-center gap-1 rounded-lg bg-[#9f1d22] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#7d171b]"
+                    >
+                      <Paintbrush className="h-3.5 w-3.5" />
+                      Buka Sensor Foto #{idx + 1}
+                    </button>
+                  ))}
+                </div>
+              ) : undefined
             }
           >
-            Sistem menolak penyimpanan foto yang masih memuat wajah siswa/guru
-            yang dapat dikenali. Gunakan kuas sensor pada{" "}
-            <strong>
-              Foto #{flaggedPhotoIndices.map((i) => i + 1).join(", #")}
-            </strong>{" "}
-            lalu kirim kembali.
+            <p>{photoRejectionMessage}</p>
+            <p className="mt-1 font-medium">
+              {photoRejectionKind === "privacy_face"
+                ? `Gunakan kuas sensor pada Foto #${flaggedPhotoIndices.map((i) => i + 1).join(", #")} lalu kirim kembali.`
+                : photoRejectionKind === "privacy_human"
+                  ? `Hapus Foto #${flaggedPhotoIndices.map((i) => i + 1).join(", #")} (sensor wajah tidak cukup untuk foto selfie/potret) dan unggah foto kerusakan bangunan sekolah.`
+                  : photoRejectionKind === "irrelevant"
+                    ? `Hapus Foto #${flaggedPhotoIndices.map((i) => i + 1).join(", #")} dan ganti dengan foto kondisi nyata kerusakan ${CATEGORY_LABELS[category]}.`
+                    : `Hapus foto yang duplikat pada Foto #${flaggedPhotoIndices.map((i) => i + 1).join(", #")} dan unggah sudut pengambilan yang berbeda.`}
+            </p>
           </CivicAlert>
         )}
 
@@ -837,7 +977,7 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
         maxWidthClass="max-w-lg"
         icon={<ShieldCheck className="h-5 w-5" />}
         title="Pernyataan Keabsahan & Privasi Foto (Lapis 3)"
-        subtitle="Seluruh foto bukti akan dibuka di Papan Transparansi Publik agar masyarakat dapat mengawal perbaikan sekolah."
+        subtitle="Seluruh foto bukti yang lolos penyaringan akan dibuka di Papan Transparansi Publik agar masyarakat dapat mengawal perbaikan sekolah."
         footer={
           <>
             <button
@@ -910,14 +1050,15 @@ export function ReportForm({ onProgressChange }: ReportFormProps = {}) {
             />
             <div className="space-y-0.5 leading-relaxed">
               <div className="font-semibold text-[#1a1c19]">
-                2. Perlindungan Privasi Wajah Anak &amp; Guru
+                2. Perlindungan Privasi Wajah Anak &amp; Relevansi Foto
               </div>
               <p className="text-[#535853]">
-                Tidak ada wajah siswa atau guru yang terlihat jelas pada{" "}
+                Seluruh{" "}
                 <strong className="tabular-nums text-[#1a1c19]">
                   {photos.length} foto
                 </strong>{" "}
-                unggulan, atau seluruhnya telah disamarkan memakai kuas sensor.
+                menampilkan kerusakan fisik fasilitas sekolah tanpa subjek
+                manusia/potret atau wajah siswa yang dapat dikenali.
               </p>
             </div>
           </label>

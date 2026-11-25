@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { buildQuarantineHazardSummary } from "@/lib/ai-analysis";
 import { runMultiPhotoAiTriage, type AiPhotoInput } from "@/lib/ai-triage";
 import {
   getActiveWeights,
@@ -96,14 +97,69 @@ export async function POST(request: NextRequest, context: RouteContext) {
       photos: aiPhotos,
     });
 
-    if (aiResult.outcome === "rejected_privacy") {
+    if (
+      aiResult.outcome === "rejected_privacy" ||
+      aiResult.outcome === "rejected_irrelevant"
+    ) {
+      const isPrivacy = aiResult.outcome === "rejected_privacy";
+      const reason = isPrivacy
+        ? aiResult.rejection_reason || aiResult.privacy_rejection_reason
+        : aiResult.rejection_reason;
+      const code = isPrivacy
+        ? (aiResult.rejection_code ?? "PRIVACY_FACE_DETECTED")
+        : (aiResult.rejection_code ?? "IRRELEVANT_PHOTO");
+      const quarantineSummary = buildQuarantineHazardSummary(
+        reason,
+        aiResult.flagged_photo_indices
+      );
+
+      // Fail-closed quarantine: mark report so public endpoints hide unscreened/rejected photos
+      const { error: quarantineError } = await supabase
+        .from("reports")
+        .update({
+          ai_status: "fallback_manual",
+          ai_model_used: aiResult.ai_model_used,
+          ai_severity: null,
+          ai_recommended_k: null,
+          ai_recommended_b: null,
+          ai_confidence: null,
+          ai_hazard_summary: quarantineSummary,
+          ai_detections_json: [],
+          ai_needs_manual_review: true,
+        })
+        .eq("id", report.id);
+
+      if (quarantineError) {
+        return jsonError(
+          `Gagal mengkarantina laporan pasca-retriage AI: ${quarantineError.message}`,
+          500,
+          undefined,
+          auth.rateLimit
+        );
+      }
+
+      await supabase.from("report_status_history").insert({
+        report_id: report.id,
+        from_status: report.status,
+        to_status: report.status,
+        changed_by_role: auth.role,
+        note: `Karantina AI otomatis saat retriage (${code}): ${reason}`,
+      });
+
       return jsonError(
-        aiResult.privacy_rejection_reason,
+        reason,
         422,
         {
-          code: "PRIVACY_FACE_DETECTED",
+          code,
+          outcome: aiResult.outcome,
+          rejection_reason: reason,
           flagged_photo_indices: aiResult.flagged_photo_indices,
           ai_model_used: aiResult.ai_model_used,
+          quarantined: true,
+          quarantine_summary: quarantineSummary,
+          ...(isPrivacy
+            ? {}
+            : { matches_reported_category: aiResult.matches_reported_category }),
         },
         auth.rateLimit
       );

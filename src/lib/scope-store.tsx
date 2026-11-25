@@ -9,13 +9,22 @@ import React, {
   useRef,
   useState,
 } from "react";
+import {
+  PUBLIC_PHOTO_REDACTION_MESSAGES,
+  getPublicPhotoRedaction,
+  isAiQuarantined,
+  parseAiAnalysisDetail,
+} from "./ai-analysis";
 import { evaluateSchoolProximity } from "./geo";
 import { dataUrlToUploadFile } from "./image-utils";
 import { SEED_REPORTS, SEED_SCHOOLS, SEED_WEIGHT_HISTORY } from "./mock-data";
 import {
   DEFAULT_PRIORITY_WEIGHTS,
+  UI_WEIGHT_CHANGE_REASON_MIN_LENGTH,
   computeKpiSummary,
+  getAllowedNextStatuses,
   isAiOfficerAgreed,
+  isAllowedStatusTransition,
   recalculateReportScores,
   validateWeightGuardrails,
 } from "./scoring";
@@ -24,10 +33,12 @@ import type {
   ChecklistProgressItem,
   CompletionPhoto,
   DamageCategory,
-  DamageDetection,
   DamageScope,
   KpiSummary,
   PriorityWeights,
+  PublicAuditFeedback,
+  PublicFeedbackIssueType,
+  PublicFeedbackRelation,
   PublicReportItem,
   Report,
   ReportPhoto,
@@ -35,14 +46,35 @@ import type {
   ReportWithSchool,
   RoleType,
   School,
+  ScopeSession,
   StatusHistoryEntry,
   VerificationTier,
   WeightHistoryEntry,
 } from "./types";
 
-const STORAGE_KEY = "scope_frontend_state_v2";
+const STORAGE_KEY = "scope_frontend_state_v3";
+const SESSION_STORAGE_KEY = "scope_session_v1";
+const FEEDBACK_STORAGE_KEY = "scope_public_feedback_v1";
 
 export type DataSourceMode = "api" | "demo";
+
+const VALID_ROLES = new Set<RoleType>([
+  "kepala_sekolah",
+  "korwil_3t",
+  "admin_dinas",
+  "publik",
+]);
+
+export const DEFAULT_SESSION: ScopeSession = {
+  authenticated: false,
+  role: "publik",
+  displayName: "Masyarakat / Tamu",
+  schoolId: null,
+  district: null,
+  adminToken: null,
+  isDemoSession: false,
+  loggedInAt: null,
+};
 
 interface PersistedState {
   role: RoleType;
@@ -50,6 +82,15 @@ interface PersistedState {
   reports: Report[];
   weights: PriorityWeights;
   weightHistory: WeightHistoryEntry[];
+}
+
+export interface LoginSessionInput {
+  role: RoleType;
+  displayName?: string;
+  schoolId?: string | null;
+  district?: string | null;
+  adminToken?: string | null;
+  isDemoSession?: boolean;
 }
 
 export interface SubmitReportInput {
@@ -71,7 +112,9 @@ export type SubmitReportResult =
       statusCode: number;
       error: string;
       code?: string;
+      outcome?: string;
       flaggedPhotoIndices?: number[];
+      matchesReportedCategory?: boolean | null;
       existingReportCode?: string;
       existingStatus?: string;
     };
@@ -92,11 +135,30 @@ export interface TransitionStatusInput {
   completion_photos?: CompletionPhoto[];
 }
 
+export type TransitionStatusResult =
+  | { ok: true }
+  | {
+      ok: false;
+      error: string;
+      statusCode?: number;
+      code?: string;
+      flaggedPhotoIndices?: number[];
+    };
+
 export interface UpdateSchoolInput {
   student_count: number;
   latitude: number;
   longitude: number;
   is_remote_3t: boolean;
+}
+
+export interface SubmitPublicFeedbackInput {
+  report_id: string;
+  report_code: string;
+  reporter_name: string;
+  reporter_relation: PublicFeedbackRelation;
+  issue_type: PublicFeedbackIssueType;
+  comment: string;
 }
 
 interface ServerKpiResponse {
@@ -124,10 +186,17 @@ interface ServerKpiResponse {
 interface ScopeContextValue extends PersistedState {
   hydrated: boolean;
   dataSource: DataSourceMode;
+  session: ScopeSession;
+  publicFeedbacks: PublicAuditFeedback[];
   kpi: KpiSummary;
   schoolMap: ReadonlyMap<string, School>;
   pendingCount: number;
   setRole: (role: RoleType) => void;
+  loginSession: (input: LoginSessionInput) => void;
+  logoutSession: () => void;
+  submitPublicAuditFeedback: (
+    input: SubmitPublicFeedbackInput
+  ) => PublicAuditFeedback;
   submitReport: (input: SubmitReportInput) => Promise<SubmitReportResult>;
   verifyReport: (
     reportId: string,
@@ -139,7 +208,7 @@ interface ScopeContextValue extends PersistedState {
   transitionReportStatus: (
     reportId: string,
     input: TransitionStatusInput
-  ) => Promise<{ ok: true } | { ok: false; error: string }>;
+  ) => Promise<TransitionStatusResult>;
   updateWeights: (
     next: Pick<
       PriorityWeights,
@@ -167,6 +236,24 @@ function buildInitialState(): PersistedState {
   };
 }
 
+function buildAuthHeaders(
+  session: ScopeSession,
+  fallbackRole: RoleType,
+  extra?: Record<string, string>
+): Record<string, string> {
+  const effectiveRole: RoleType = session.authenticated
+    ? session.role
+    : fallbackRole;
+  const headers: Record<string, string> = {
+    "X-Scope-Role": effectiveRole,
+    ...(extra ?? {}),
+  };
+  if (session.adminToken && session.adminToken.trim().length > 0) {
+    headers["X-Admin-Token"] = session.adminToken.trim();
+  }
+  return headers;
+}
+
 function toBooleanChecklist(
   checklistItems: string[],
   rawProgress: unknown
@@ -189,6 +276,7 @@ function normalizeBackendReportToUiReport(
   raw: ReportWithSchool,
   fallbackHistory: StatusHistoryEntry[] = []
 ): Report {
+  const redaction = getPublicPhotoRedaction(raw);
   return {
     id: raw.id,
     report_code: raw.report_code,
@@ -214,6 +302,9 @@ function normalizeBackendReportToUiReport(
     ai_recommended_b: raw.ai_recommended_b,
     ai_confidence: raw.ai_confidence,
     ai_hazard_summary: raw.ai_hazard_summary,
+    ai_analysis_detail:
+      raw.ai_analysis_detail ?? parseAiAnalysisDetail(raw.ai_hazard_summary),
+    ai_quarantined: raw.ai_quarantined ?? isAiQuarantined(raw),
     ai_detections_json: raw.ai_detections_json,
     ai_checklist_json: raw.ai_checklist_json,
     ai_needs_manual_review: raw.ai_needs_manual_review,
@@ -237,6 +328,75 @@ function normalizeBackendReportToUiReport(
       Array.isArray(raw.status_history) && raw.status_history.length > 0
         ? raw.status_history
         : fallbackHistory,
+    photos_redacted: redaction !== null,
+    photos_redaction_reason: redaction,
+    photos_redaction_message: redaction
+      ? PUBLIC_PHOTO_REDACTION_MESSAGES[redaction]
+      : null,
+  };
+}
+
+function normalizePublicReportToUiReport(item: PublicReportItem): Report {
+  const aiStatus =
+    item.photos_redaction_reason === "ai_fallback_unscreened" ||
+    item.photos_redaction_reason === "ai_quarantine"
+      ? "fallback_manual"
+      : "completed";
+  return {
+    id: item.id,
+    report_code: item.report_code,
+    school_id: item.school.id,
+    category: item.category,
+    damage_scope: item.damage_scope,
+    description: item.description,
+    affected_students: item.affected_students,
+    existing_wait_months: Math.max(0, item.total_waiting_months),
+    photos_json: item.photos_json,
+    completion_photos_json: item.completion_photos_json,
+    privacy_attested_at: item.created_at,
+    reported_lat: item.location_verified ? item.school.latitude : null,
+    reported_lng: item.location_verified ? item.school.longitude : null,
+    distance_from_school_m: item.distance_from_school_m,
+    location_verified: item.location_verified,
+    needs_field_verification: item.needs_field_verification,
+    verification_tier: item.verification_tier,
+    ai_status: aiStatus,
+    ai_model_used: null,
+    ai_severity: item.ai_severity,
+    ai_recommended_k:
+      item.ai_severity === "Berat"
+        ? 5
+        : item.ai_severity === "Sedang"
+          ? 3
+          : item.ai_severity === "Ringan"
+            ? 1
+            : null,
+    ai_recommended_b: item.is_safety_fast_track ? 5 : null,
+    ai_confidence: null,
+    ai_hazard_summary: item.ai_hazard_summary,
+    ai_analysis_detail:
+      item.ai_analysis_detail ?? parseAiAnalysisDetail(item.ai_hazard_summary),
+    ai_quarantined: item.photos_redaction_reason === "ai_quarantine",
+    ai_detections_json: item.ai_detections_json,
+    ai_checklist_json: [],
+    ai_needs_manual_review: aiStatus === "fallback_manual",
+    final_k: item.final_k as 1 | 2 | 3 | 4 | 5 | null,
+    final_b: item.final_b as 1 | 2 | 3 | 4 | 5 | null,
+    score_d: item.score_d as 1 | 2 | 3 | 4 | 5,
+    score_t: item.score_t as 1 | 2 | 3 | 4 | 5,
+    priority_score: item.priority_score,
+    is_safety_fast_track: item.is_safety_fast_track,
+    ai_officer_agreed: null,
+    checklist_progress_json: [],
+    officer_notes: null,
+    status: item.status,
+    created_at: item.created_at,
+    verified_at: item.verified_at,
+    updated_at: item.updated_at,
+    status_history: item.status_history ?? [],
+    photos_redacted: Boolean(item.photos_redacted),
+    photos_redaction_reason: item.photos_redaction_reason ?? null,
+    photos_redaction_message: item.photos_redaction_message ?? null,
   };
 }
 
@@ -280,78 +440,94 @@ function mapServerKpiPayload(
   };
 }
 
-function createPreviewAiTriage(
-  category: DamageCategory,
-  description: string,
-  photos: ReportPhoto[]
-): {
-  ai_severity: "Ringan" | "Sedang" | "Berat";
-  ai_recommended_k: 1 | 3 | 5;
-  ai_recommended_b: 1 | 2 | 3 | 4 | 5;
-  ai_confidence: number;
+/**
+ * Honest local demo triage fallback (Task 7):
+ * NEVER fabricates a fake 82% confidence score or fake bounding box on arbitrary/human images.
+ * Marks the report honestly as `fallback_manual` (unscreened by cloud VLM) so it enters
+ * manual officer inspection and keeps photos hidden from public view until verified.
+ */
+function createHonestDemoAiTriage(category: DamageCategory): {
+  ai_status: "fallback_manual";
+  ai_model_used: null;
+  ai_severity: null;
+  ai_recommended_k: null;
+  ai_recommended_b: null;
+  ai_confidence: null;
   ai_hazard_summary: string;
-  ai_detections_json: DamageDetection[];
+  ai_detections_json: [];
   ai_checklist_json: string[];
+  ai_needs_manual_review: true;
 } {
-  const lower = description.toLowerCase();
-  const isCriticalHint =
-    lower.includes("roboh") ||
-    lower.includes("ambruk") ||
-    lower.includes("kabel") ||
-    lower.includes("korslet") ||
-    lower.includes("jebol") ||
-    lower.includes("parah");
-
-  const recommendedK: 1 | 3 | 5 = isCriticalHint ? 5 : 3;
-  const recommendedB: 1 | 2 | 3 | 4 | 5 = isCriticalHint
-    ? 5
-    : category === "kelistrikan"
-      ? 4
-      : 3;
-
-  const targetPhotoIdx = photos.length > 1 ? 1 : 0;
-
-  const labelByCategory: Record<DamageCategory, string> = {
-    atap: "Indikasi kerusakan rangka/plafon atap",
-    sanitasi: "Indikasi kebocoran saluran & sanitasi",
-    kelistrikan: "Indikasi panel/kabel berisiko korsleting",
-  };
-
   const checklistByCategory: Record<DamageCategory, string[]> = {
     atap: [
-      "Periksa kondisi kuda-kuda kayu/baja ringan di area plafon terdampak.",
-      "Pastikan tidak ada bagian penutup atap yang berpotensi jatuh saat angin kencang.",
-      "Dokumentasikan ukuran bentangan atap rusak untuk kebutuhan RAB.",
+      "Periksa kondisi kuda-kuda kayu/baja ringan, gording, dan reng di area plafon terdampak.",
+      "Pastikan tidak ada bagian penutup atap atau plafon yang berpotensi jatuh saat hujan/angin.",
+      "Verifikasi privasi wajah & kecocokan fisik foto bukti secara manual sebelum tampil publik.",
     ],
     sanitasi: [
-      "Cek kebocoran pipa air bersih dan saluran pembuangan toilet.",
-      "Pastikan lantai tidak licin dan air bersih masih mengalir aman.",
+      "Cek kebocoran pipa air bersih, kondisi kloset, dan kelancaran saluran pembuangan toilet.",
+      "Evaluasi dampak genangan/higiene terhadap keselamatan dan kenyamanan belajar siswa.",
+      "Verifikasi privasi wajah & kecocokan fisik foto bukti secara manual sebelum tampil publik.",
     ],
     kelistrikan: [
-      "Matikan sakelar/MCB area terdampak sebelum melakukan pemeriksaan fisik dekat.",
-      "Periksa isolasi kabel dan jauhkan titik sambungan dari sumber air/kelembapan.",
+      "Pastikan pemutusan aliran listrik utama sebelum memeriksa panel MCB dan jalur kabel.",
+      "Periksa potensi paparan air, isolasi kabel terkelupas, serta kelayakan stop kontak.",
+      "Verifikasi privasi wajah & kecocokan fisik foto bukti secara manual sebelum tampil publik.",
     ],
   };
 
   return {
-    ai_severity: recommendedK === 5 ? "Berat" : "Sedang",
-    ai_recommended_k: recommendedK,
-    ai_recommended_b: recommendedB,
-    ai_confidence: 0.82,
-    ai_hazard_summary: `Simulasi pra-triase mode demo (${category}): terdeteksi indikasi awal kerusakan ${recommendedK === 5 ? "berat" : "sedang"} pada foto unggahan; wajib diverifikasi petugas lapangan.`,
-    ai_detections_json: [
-      {
-        photo_index: targetPhotoIdx,
-        label: labelByCategory[category],
-        box_2d: [240, 260, 660, 740],
-        point_2d: [450, 500],
-        severity_point: recommendedB,
-        hazard_note:
-          "Area penandaan simulasi lokal (aktifkan SUPABASE_URL & GEMINI_API_KEY untuk inferensi live).",
-      },
-    ],
+    ai_status: "fallback_manual",
+    ai_model_used: null,
+    ai_severity: null,
+    ai_recommended_k: null,
+    ai_recommended_b: null,
+    ai_confidence: null,
+    ai_hazard_summary:
+      "Mode simulasi lokal tidak menjalankan pemindaian VLM cloud sehingga tidak menampilkan estimasi skor atau kotak deteksi otomatis. Laporan masuk antrean Telaah Manual petugas, dan foto disembunyikan dari Papan Publik sampai diverifikasi petugas (aktifkan SUPABASE_URL & GEMINI_API_KEY untuk penyaringan Dual-Gate VLM live).",
+    ai_detections_json: [],
     ai_checklist_json: checklistByCategory[category],
+    ai_needs_manual_review: true,
   };
+}
+
+function readStoredSession(): ScopeSession {
+  try {
+    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return DEFAULT_SESSION;
+    const parsed = JSON.parse(raw) as Partial<ScopeSession>;
+    const role =
+      parsed.role && VALID_ROLES.has(parsed.role) ? parsed.role : "publik";
+    const authenticated = Boolean(parsed.authenticated) && role !== "publik";
+    return {
+      authenticated,
+      role,
+      displayName:
+        typeof parsed.displayName === "string" && parsed.displayName.trim()
+          ? parsed.displayName.trim()
+          : DEFAULT_SESSION.displayName,
+      schoolId: typeof parsed.schoolId === "string" ? parsed.schoolId : null,
+      district: typeof parsed.district === "string" ? parsed.district : null,
+      adminToken:
+        typeof parsed.adminToken === "string" ? parsed.adminToken : null,
+      isDemoSession: Boolean(parsed.isDemoSession),
+      loggedInAt:
+        typeof parsed.loggedInAt === "string" ? parsed.loggedInAt : null,
+    };
+  } catch {
+    return DEFAULT_SESSION;
+  }
+}
+
+function readStoredFeedbacks(): PublicAuditFeedback[] {
+  try {
+    const raw = window.localStorage.getItem(FEEDBACK_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as PublicAuditFeedback[]) : [];
+  } catch {
+    return [];
+  }
 }
 
 export function ScopeProvider({ children }: { children: React.ReactNode }) {
@@ -359,15 +535,30 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
   const stateRef = useRef(state);
   stateRef.current = state;
 
+  const [session, setSession] = useState<ScopeSession>(DEFAULT_SESSION);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+
+  const [publicFeedbacks, setPublicFeedbacks] = useState<PublicAuditFeedback[]>(
+    []
+  );
+
   const [hydrated, setHydrated] = useState(false);
   const [dataSource, setDataSource] = useState<DataSourceMode>("demo");
   const [serverKpi, setServerKpi] = useState<KpiSummary | null>(null);
 
-  const refreshServerKpi = useCallback(async () => {
+  const fetchServerKpi = useCallback(async (activeSession: ScopeSession) => {
+    if (
+      !activeSession.authenticated ||
+      (activeSession.role !== "admin_dinas" &&
+        activeSession.role !== "korwil_3t")
+    ) {
+      return null;
+    }
     try {
       const kpiRes = await fetch("/api/kpi", {
         cache: "no-store",
-        headers: { "X-Scope-Role": "admin_dinas" },
+        headers: buildAuthHeaders(activeSession, activeSession.role),
       });
       if (!kpiRes.ok) return null;
       return (await kpiRes.json()) as ServerKpiResponse;
@@ -376,84 +567,117 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const hydrateFromBackend = useCallback(async (): Promise<boolean> => {
-    try {
-      const [schoolsRes, reportsRes, publicRes, weightsRes, kpiRaw] =
-        await Promise.all([
-          fetch("/api/schools", { cache: "no-store" }),
-          fetch("/api/reports", {
+  const hydrateFromBackend = useCallback(
+    async (overrideSession?: ScopeSession): Promise<boolean> => {
+      const activeSession = overrideSession ?? sessionRef.current;
+      const canReadInternalReports =
+        activeSession.authenticated && activeSession.role !== "publik";
+
+      try {
+        const publicHeaders = buildAuthHeaders(activeSession, "publik");
+        const [schoolsRes, publicRes, weightsRes] = await Promise.all([
+          fetch("/api/schools", { cache: "no-store", headers: publicHeaders }),
+          fetch("/api/public/reports", {
             cache: "no-store",
-            headers: { "X-Scope-Role": "admin_dinas" },
+            headers: publicHeaders,
           }),
-          fetch("/api/public/reports", { cache: "no-store" }),
-          fetch("/api/weights", { cache: "no-store" }),
-          refreshServerKpi(),
+          fetch("/api/weights", { cache: "no-store", headers: publicHeaders }),
         ]);
 
-      if (!schoolsRes.ok || !reportsRes.ok || !weightsRes.ok) {
-        return false;
-      }
+        if (!schoolsRes.ok || !weightsRes.ok || !publicRes.ok) {
+          return false;
+        }
 
-      const [schoolsBody, reportsBody, weightsBody] = await Promise.all([
-        schoolsRes.json() as Promise<{ schools?: School[] }>,
-        reportsRes.json() as Promise<{ reports?: ReportWithSchool[] }>,
-        weightsRes.json() as Promise<{
-          weights?: PriorityWeights;
-          history?: WeightHistoryEntry[];
-        }>,
-      ]);
+        const [schoolsBody, publicBody, weightsBody] = await Promise.all([
+          schoolsRes.json() as Promise<{ schools?: School[] }>,
+          publicRes.json() as Promise<{
+            verified_ranked?: PublicReportItem[];
+            pending_verification?: PublicReportItem[];
+          }>,
+          weightsRes.json() as Promise<{
+            weights?: PriorityWeights;
+            history?: WeightHistoryEntry[];
+          }>,
+        ]);
 
-      const historyByReportId = new Map<string, StatusHistoryEntry[]>();
-      if (publicRes.ok) {
-        const publicBody = (await publicRes.json()) as {
-          verified_ranked?: PublicReportItem[];
-          pending_verification?: PublicReportItem[];
-        };
-        for (const item of [
+        const publicItems = [
           ...(publicBody.verified_ranked ?? []),
           ...(publicBody.pending_verification ?? []),
-        ]) {
+        ];
+        const historyByReportId = new Map<string, StatusHistoryEntry[]>();
+        for (const item of publicItems) {
           if (Array.isArray(item.status_history)) {
             historyByReportId.set(item.id, item.status_history);
           }
         }
-      }
 
-      const schools = Array.isArray(schoolsBody.schools)
-        ? schoolsBody.schools
-        : [];
-      const weights: PriorityWeights =
-        weightsBody.weights ?? DEFAULT_PRIORITY_WEIGHTS;
-      const weightHistory = Array.isArray(weightsBody.history)
-        ? weightsBody.history
-        : [];
-      const reports = (reportsBody.reports ?? []).map((r) =>
-        normalizeBackendReportToUiReport(r, historyByReportId.get(r.id) ?? [])
-      );
+        const schools = Array.isArray(schoolsBody.schools)
+          ? schoolsBody.schools
+          : [];
+        const weights: PriorityWeights =
+          weightsBody.weights ?? DEFAULT_PRIORITY_WEIGHTS;
+        const weightHistory = Array.isArray(weightsBody.history)
+          ? weightsBody.history
+          : [];
 
-      setState((prev) => ({
-        ...prev,
-        schools,
-        reports,
-        weights,
-        weightHistory,
-      }));
-      if (kpiRaw) {
-        setServerKpi(
-          mapServerKpiPayload(kpiRaw, computeKpiSummary(reports, schools))
-        );
-      } else {
-        setServerKpi(null);
+        let reports: Report[] = publicItems.map(normalizePublicReportToUiReport);
+        let kpiRaw: ServerKpiResponse | null = null;
+
+        if (canReadInternalReports) {
+          const [reportsRes, fetchedKpi] = await Promise.all([
+            fetch("/api/reports", {
+              cache: "no-store",
+              headers: buildAuthHeaders(activeSession, activeSession.role),
+            }),
+            fetchServerKpi(activeSession),
+          ]);
+          kpiRaw = fetchedKpi;
+
+          if (reportsRes.ok) {
+            const reportsBody = (await reportsRes.json()) as {
+              reports?: ReportWithSchool[];
+            };
+            if (Array.isArray(reportsBody.reports)) {
+              reports = reportsBody.reports.map((r) =>
+                normalizeBackendReportToUiReport(
+                  r,
+                  historyByReportId.get(r.id) ?? []
+                )
+              );
+            }
+          }
+        }
+
+        setState((prev) => ({
+          ...prev,
+          schools,
+          reports,
+          weights,
+          weightHistory,
+        }));
+        if (kpiRaw) {
+          setServerKpi(
+            mapServerKpiPayload(kpiRaw, computeKpiSummary(reports, schools))
+          );
+        } else {
+          setServerKpi(null);
+        }
+        setDataSource("api");
+        return true;
+      } catch {
+        return false;
       }
-      setDataSource("api");
-      return true;
-    } catch {
-      return false;
-    }
-  }, [refreshServerKpi]);
+    },
+    [fetchServerKpi]
+  );
 
   useEffect(() => {
     let active = true;
+
+    const restoredSession = readStoredSession();
+    sessionRef.current = restoredSession;
+    setSession(restoredSession);
+    setPublicFeedbacks(readStoredFeedbacks());
 
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -465,7 +689,11 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
           parsed.weights
         ) {
           setState({
-            role: parsed.role ?? "publik",
+            role: restoredSession.authenticated
+              ? restoredSession.role
+              : parsed.role && VALID_ROLES.has(parsed.role)
+                ? parsed.role
+                : "publik",
             schools: parsed.schools,
             reports: parsed.reports,
             weights: parsed.weights,
@@ -474,12 +702,14 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
               : SEED_WEIGHT_HISTORY,
           });
         }
+      } else if (restoredSession.authenticated) {
+        setState((prev) => ({ ...prev, role: restoredSession.role }));
       }
     } catch {
       // Abaikan localStorage corrupt dan gunakan data seed awal
     }
 
-    void hydrateFromBackend().finally(() => {
+    void hydrateFromBackend(restoredSession).finally(() => {
       if (active) setHydrated(true);
     });
 
@@ -503,6 +733,96 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
   const setRole = useCallback((role: RoleType) => {
     setState((prev) => ({ ...prev, role }));
   }, []);
+
+  const loginSession = useCallback(
+    (input: LoginSessionInput) => {
+      const role = VALID_ROLES.has(input.role) ? input.role : "publik";
+      const authenticated = role !== "publik";
+      const fallbackName: Record<RoleType, string> = {
+        kepala_sekolah: "Kepala Sekolah / Operator SD",
+        korwil_3t: "Korwil / Pengawas Kecamatan 3T",
+        admin_dinas: "Admin Dinas Pendidikan",
+        publik: "Masyarakat / Tamu",
+      };
+
+      const nextSession: ScopeSession = {
+        authenticated,
+        role,
+        displayName: input.displayName?.trim() || fallbackName[role],
+        schoolId:
+          role === "kepala_sekolah" ? (input.schoolId ?? null) : null,
+        district: role === "korwil_3t" ? (input.district ?? null) : null,
+        adminToken:
+          role === "admin_dinas" || role === "korwil_3t"
+            ? (input.adminToken?.trim() || null)
+            : null,
+        isDemoSession: Boolean(input.isDemoSession),
+        loggedInAt: authenticated ? new Date().toISOString() : null,
+      };
+
+      sessionRef.current = nextSession;
+      setSession(nextSession);
+      setState((prev) => ({ ...prev, role }));
+
+      try {
+        window.localStorage.setItem(
+          SESSION_STORAGE_KEY,
+          JSON.stringify(nextSession)
+        );
+      } catch {
+        // ignore storage quota
+      }
+
+      if (dataSource === "api") {
+        void hydrateFromBackend(nextSession);
+      }
+    },
+    [dataSource, hydrateFromBackend]
+  );
+
+  const logoutSession = useCallback(() => {
+    sessionRef.current = DEFAULT_SESSION;
+    setSession(DEFAULT_SESSION);
+    setState((prev) => ({ ...prev, role: "publik" }));
+    try {
+      window.localStorage.removeItem(SESSION_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    if (dataSource === "api") {
+      void hydrateFromBackend(DEFAULT_SESSION);
+    }
+  }, [dataSource, hydrateFromBackend]);
+
+  const submitPublicAuditFeedback = useCallback(
+    (input: SubmitPublicFeedbackInput): PublicAuditFeedback => {
+      const entry: PublicAuditFeedback = {
+        id: `fb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        report_id: input.report_id,
+        report_code: input.report_code,
+        reporter_name: input.reporter_name.trim() || "Warga / Komite Sekolah",
+        reporter_relation: input.reporter_relation,
+        issue_type: input.issue_type,
+        comment: input.comment.trim(),
+        created_at: new Date().toISOString(),
+      };
+
+      setPublicFeedbacks((prev) => {
+        const next = [entry, ...prev];
+        try {
+          window.localStorage.setItem(
+            FEEDBACK_STORAGE_KEY,
+            JSON.stringify(next)
+          );
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+      return entry;
+    },
+    []
+  );
 
   const submitReport = useCallback(
     async (input: SubmitReportInput): Promise<SubmitReportResult> => {
@@ -541,14 +861,17 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
 
           const res = await fetch("/api/reports", {
             method: "POST",
-            headers: { "X-Scope-Role": "kepala_sekolah" },
+            headers: buildAuthHeaders(sessionRef.current, "kepala_sekolah"),
             body: formData,
           });
           const body = (await res.json()) as {
             report?: ReportWithSchool;
             error?: string;
             code?: string;
+            outcome?: string;
             flagged_photo_indices?: number[];
+            duplicate_photo_indices?: number[];
+            matches_reported_category?: boolean | null;
             existing_report_code?: string;
             existing_status?: string;
           };
@@ -556,9 +879,11 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
           if (!res.ok || !body.report) {
             const flagged = Array.isArray(body.flagged_photo_indices)
               ? body.flagged_photo_indices
-              : undefined;
+              : Array.isArray(body.duplicate_photo_indices)
+                ? body.duplicate_photo_indices
+                : undefined;
             const photoHint =
-              flagged && flagged.length > 0
+              flagged && flagged.length > 0 && !body.error?.includes("Foto #")
                 ? ` (Foto #${flagged.map((i) => i + 1).join(", #")})`
                 : "";
             return {
@@ -566,7 +891,9 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
               statusCode: res.status,
               error: `${body.error ?? "Gagal mengirim laporan ke server."}${photoHint}`,
               code: body.code,
+              outcome: body.outcome,
               flaggedPhotoIndices: flagged,
+              matchesReportedCategory: body.matches_reported_category ?? null,
               existingReportCode: body.existing_report_code,
               existingStatus: body.existing_status,
             };
@@ -613,6 +940,23 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
+      // Client-side duplicate photo guard mirroring server SHA-256 check
+      const seenUrls = new Map<string, number>();
+      for (let i = 0; i < input.photos.length; i += 1) {
+        const url = input.photos[i].url;
+        const dupIdx = seenUrls.get(url);
+        if (dupIdx !== undefined) {
+          return {
+            ok: false,
+            statusCode: 400,
+            code: "DUPLICATE_PHOTO_HASH",
+            flaggedPhotoIndices: [dupIdx, i],
+            error: `Foto #${i + 1} identik (duplikat) dengan Foto #${dupIdx + 1}. Unggah foto kerusakan dari sudut atau area berbeda.`,
+          };
+        }
+        seenUrls.set(url, i);
+      }
+
       const duplicateActive = current.reports.find(
         (r) =>
           r.school_id === input.school_id &&
@@ -637,11 +981,7 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         school.latitude,
         school.longitude
       );
-      const previewAi = createPreviewAiTriage(
-        input.category,
-        input.description,
-        input.photos
-      );
+      const honestDemoAi = createHonestDemoAiTriage(input.category);
 
       const nextNum = current.reports.length + 1;
       const reportId = `rep-${Date.now()}`;
@@ -665,16 +1005,18 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         location_verified: proximity.location_verified,
         needs_field_verification: proximity.needs_field_verification,
         verification_tier: null,
-        ai_status: "completed",
-        ai_model_used: "frontend-preview-stub",
-        ai_severity: previewAi.ai_severity,
-        ai_recommended_k: previewAi.ai_recommended_k,
-        ai_recommended_b: previewAi.ai_recommended_b,
-        ai_confidence: previewAi.ai_confidence,
-        ai_hazard_summary: previewAi.ai_hazard_summary,
-        ai_detections_json: previewAi.ai_detections_json,
-        ai_checklist_json: previewAi.ai_checklist_json,
-        ai_needs_manual_review: previewAi.ai_confidence < 0.7,
+        ai_status: honestDemoAi.ai_status,
+        ai_model_used: honestDemoAi.ai_model_used,
+        ai_severity: honestDemoAi.ai_severity,
+        ai_recommended_k: honestDemoAi.ai_recommended_k,
+        ai_recommended_b: honestDemoAi.ai_recommended_b,
+        ai_confidence: honestDemoAi.ai_confidence,
+        ai_hazard_summary: honestDemoAi.ai_hazard_summary,
+        ai_analysis_detail: null,
+        ai_quarantined: false,
+        ai_detections_json: honestDemoAi.ai_detections_json,
+        ai_checklist_json: honestDemoAi.ai_checklist_json,
+        ai_needs_manual_review: honestDemoAi.ai_needs_manual_review,
         final_k: null,
         final_b: null,
         score_d: 1,
@@ -682,20 +1024,28 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         priority_score: 1,
         is_safety_fast_track: false,
         ai_officer_agreed: null,
-        checklist_progress_json: previewAi.ai_checklist_json.map(() => false),
+        checklist_progress_json: honestDemoAi.ai_checklist_json.map(() => false),
         officer_notes: null,
         status: "submitted",
         created_at: nowIso,
         verified_at: null,
         updated_at: nowIso,
+        photos_redacted: true,
+        photos_redaction_reason: "ai_fallback_unscreened",
+        photos_redaction_message:
+          PUBLIC_PHOTO_REDACTION_MESSAGES.ai_fallback_unscreened,
         status_history: [
           {
             id: `sh-${Date.now()}`,
             report_id: reportId,
             from_status: null,
             to_status: "submitted",
-            changed_by_role: "Kepala Sekolah",
-            note: `Laporan multi-foto (${input.photos.length} foto) dikirim. ${proximity.status_label}.`,
+            changed_by_role:
+              sessionRef.current.authenticated &&
+              sessionRef.current.role === "admin_dinas"
+                ? "admin_dinas"
+                : "kepala_sekolah",
+            note: `Laporan multi-foto (${input.photos.length} foto) dikirim. ${proximity.status_label}. [Mode simulasi lokal — foto disembunyikan dari publik hingga diverifikasi petugas]`,
             created_at: nowIso,
           },
         ],
@@ -728,14 +1078,28 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
+      if (input.final_b === 5 && input.officer_notes.trim().length === 0) {
+        return {
+          ok: false as const,
+          error:
+            "Penetapan Jalur Darurat Keselamatan (B = 5 / Safety Fast-Track) wajib disertai catatan verifikasi petugas yang menjelaskan dasar bahaya kritis.",
+        };
+      }
+
       const checklistItems: ChecklistProgressItem[] =
         target.ai_checklist_json.map((item, idx) => ({
           item,
           checked: Boolean(input.checklist_progress_json[idx]),
         }));
 
-      const roleForTier =
-        input.verification_tier === "korwil_3t" ? "korwil_3t" : "admin_dinas";
+      const roleForTier: RoleType =
+        sessionRef.current.authenticated &&
+        (sessionRef.current.role === "korwil_3t" ||
+          sessionRef.current.role === "admin_dinas")
+          ? sessionRef.current.role
+          : input.verification_tier === "korwil_3t"
+            ? "korwil_3t"
+            : "admin_dinas";
 
       const parsedVerify = verifyReportSchema.safeParse({
         final_k: input.final_k,
@@ -761,10 +1125,9 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         try {
           const res = await fetch(`/api/reports/${reportId}/verify`, {
             method: "PATCH",
-            headers: {
+            headers: buildAuthHeaders(sessionRef.current, roleForTier, {
               "Content-Type": "application/json",
-              "X-Scope-Role": roleForTier,
-            },
+            }),
             body: JSON.stringify(parsedVerify.data),
           });
           const body = (await res.json()) as {
@@ -804,13 +1167,17 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
 
       const nowIso = new Date().toISOString();
       const agreed = isAiOfficerAgreed(input.final_k, target.ai_recommended_k);
-      const tierLabel =
-        input.verification_tier === "korwil_3t"
-          ? "Korwil 3T (Lapis 1)"
-          : "Verifikator Dinas";
+      const isAnomaly = input.final_b === 5 && input.final_k <= 2;
 
       const nextStatus: ReportStatus =
         target.status === "submitted" ? "verified" : target.status;
+
+      const baseNote =
+        input.officer_notes.trim() ||
+        `Verifikasi/koreksi disimpan (K=${input.final_k}, B=${input.final_b}, Siswa=${input.affected_students}, Tunggu=${input.existing_wait_months} bln).`;
+      const summaryNote = isAnomaly
+        ? `${baseNote} [Catatan Audit: Fast-Track B=5 ditetapkan pada K=${input.final_k}]`
+        : baseNote;
 
       const updatedRaw: Report = {
         ...target,
@@ -825,6 +1192,11 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         status: nextStatus,
         verified_at: target.verified_at ?? nowIso,
         updated_at: nowIso,
+        photos_redacted: target.ai_quarantined ? true : false,
+        photos_redaction_reason: target.ai_quarantined ? "ai_quarantine" : null,
+        photos_redaction_message: target.ai_quarantined
+          ? PUBLIC_PHOTO_REDACTION_MESSAGES.ai_quarantine
+          : null,
         status_history: [
           ...target.status_history,
           {
@@ -832,8 +1204,8 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
             report_id: target.id,
             from_status: target.status,
             to_status: nextStatus,
-            changed_by_role: tierLabel,
-            note: `Verifikasi/koreksi disimpan (K=${input.final_k}, B=${input.final_b}, Siswa=${input.affected_students}, Tunggu=${input.existing_wait_months} bln).`,
+            changed_by_role: roleForTier,
+            note: summaryNote,
             created_at: nowIso,
           },
         ],
@@ -863,14 +1235,18 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         try {
           const res = await fetch(`/api/reports/${reportId}/retriage`, {
             method: "POST",
-            headers: { "X-Scope-Role": "admin_dinas" },
+            headers: buildAuthHeaders(sessionRef.current, "admin_dinas"),
           });
           const body = (await res.json()) as {
             report?: ReportWithSchool;
             error?: string;
+            quarantined?: boolean;
           };
 
           if (!res.ok || !body.report) {
+            if (body.quarantined) {
+              void hydrateFromBackend();
+            }
             return {
               ok: false as const,
               error: body.error ?? "Gagal menjalankan ulang triase AI.",
@@ -900,50 +1276,24 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      const previewAi = createPreviewAiTriage(
-        target.category,
-        target.description,
-        target.photos_json
-      );
-      const nextChecklist =
-        target.ai_checklist_json.length > 0
-          ? target.ai_checklist_json
-          : previewAi.ai_checklist_json;
-      const updatedRaw: Report = {
-        ...target,
-        ai_status: "completed",
-        ai_model_used: "frontend-preview-stub",
-        ai_severity: previewAi.ai_severity,
-        ai_recommended_k: previewAi.ai_recommended_k,
-        ai_recommended_b: previewAi.ai_recommended_b,
-        ai_confidence: previewAi.ai_confidence,
-        ai_hazard_summary: previewAi.ai_hazard_summary,
-        ai_detections_json: previewAi.ai_detections_json,
-        ai_checklist_json: nextChecklist,
-        checklist_progress_json: nextChecklist.map((_, idx) =>
-          Boolean(target.checklist_progress_json[idx])
-        ),
-        ai_needs_manual_review: previewAi.ai_confidence < 0.7,
-        updated_at: new Date().toISOString(),
+      // Honest local demo mode: never fabricate fake detections on retriage
+      return {
+        ok: false as const,
+        error:
+          "Triase ulang VLM tidak tersedia pada Mode Simulasi Lokal (tidak ada koneksi GEMINI_API_KEY). Tetapkan nilai akhir K dan B secara manual setelah memeriksa foto bukti.",
       };
-      const computed = recalculateReportScores(
-        updatedRaw,
-        stateRef.current.weights
-      );
-      setState((prev) => ({
-        ...prev,
-        reports: prev.reports.map((r) => (r.id === reportId ? computed : r)),
-      }));
-      return { ok: true as const, report: computed };
     },
-    [dataSource]
+    [dataSource, hydrateFromBackend]
   );
 
   const transitionReportStatus = useCallback(
-    async (reportId: string, input: TransitionStatusInput) => {
+    async (
+      reportId: string,
+      input: TransitionStatusInput
+    ): Promise<TransitionStatusResult> => {
       const target = stateRef.current.reports.find((r) => r.id === reportId);
       if (!target) {
-        return { ok: false as const, error: "Laporan tidak ditemukan." };
+        return { ok: false, error: "Laporan tidak ditemukan." };
       }
 
       if (dataSource === "api") {
@@ -961,7 +1311,6 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
             const fd = new FormData();
             fd.append("status", input.to_status);
             if (input.note.trim()) fd.append("note", input.note.trim());
-            fd.append("changed_by_role", "admin_dinas");
             if (existingRemotePhotos.length > 0) {
               fd.append(
                 "completion_photos_json",
@@ -977,20 +1326,18 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
             }
             res = await fetch(`/api/reports/${reportId}/status`, {
               method: "PATCH",
-              headers: { "X-Scope-Role": "admin_dinas" },
+              headers: buildAuthHeaders(sessionRef.current, "admin_dinas"),
               body: fd,
             });
           } else {
             res = await fetch(`/api/reports/${reportId}/status`, {
               method: "PATCH",
-              headers: {
+              headers: buildAuthHeaders(sessionRef.current, "admin_dinas", {
                 "Content-Type": "application/json",
-                "X-Scope-Role": "admin_dinas",
-              },
+              }),
               body: JSON.stringify({
                 status: input.to_status,
                 note: input.note.trim() || null,
-                changed_by_role: "admin_dinas",
                 completion_photos_json:
                   input.completion_photos && input.completion_photos.length > 0
                     ? input.completion_photos
@@ -1002,10 +1349,17 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
           const body = (await res.json()) as {
             report?: ReportWithSchool;
             error?: string;
+            code?: string;
+            flagged_photo_indices?: number[];
           };
           if (!res.ok || !body.report) {
             return {
-              ok: false as const,
+              ok: false,
+              statusCode: res.status,
+              code: body.code,
+              flaggedPhotoIndices: Array.isArray(body.flagged_photo_indices)
+                ? body.flagged_photo_indices
+                : undefined,
               error: body.error ?? "Gagal memperbarui status laporan.",
             };
           }
@@ -1021,10 +1375,10 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
               r.id === reportId ? normalized : r
             ),
           }));
-          return { ok: true as const };
+          return { ok: true };
         } catch (err) {
           return {
-            ok: false as const,
+            ok: false,
             error:
               err instanceof Error
                 ? err.message
@@ -1033,11 +1387,33 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      if (
+        sessionRef.current.authenticated &&
+        sessionRef.current.role !== "admin_dinas"
+      ) {
+        return {
+          ok: false,
+          error:
+            "Perubahan status anggaran/perbaikan/selesai hanya dapat dilakukan oleh peran Admin Dinas Kabupaten.",
+        };
+      }
+
       if (target.final_k === null || target.final_b === null) {
         return {
-          ok: false as const,
+          ok: false,
           error:
             "Laporan harus diverifikasi terlebih dahulu (tetapkan nilai final K dan B).",
+        };
+      }
+
+      if (!isAllowedStatusTransition(target.status, input.to_status)) {
+        const allowed = getAllowedNextStatuses(target.status);
+        return {
+          ok: false,
+          error:
+            allowed.length === 0
+              ? "Laporan sudah berstatus Selesai dan tidak dapat diubah lagi."
+              : `Transisi status dari '${target.status}' ke '${input.to_status}' tidak diizinkan. Tahap berikutnya yang sah: ${allowed.join(", ")}.`,
         };
       }
 
@@ -1047,7 +1423,7 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         target.completion_photos_json.length === 0
       ) {
         return {
-          ok: false as const,
+          ok: false,
           error:
             "Transisi ke status Selesai wajib menyertakan minimal 1 foto bukti pasca-perbaikan.",
         };
@@ -1069,7 +1445,7 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
             report_id: target.id,
             from_status: target.status,
             to_status: input.to_status,
-            changed_by_role: "Admin Dinas",
+            changed_by_role: "admin_dinas",
             note: input.note.trim() || `Status diubah ke ${input.to_status}.`,
             created_at: nowIso,
           },
@@ -1085,7 +1461,7 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         reports: prev.reports.map((r) => (r.id === reportId ? computed : r)),
       }));
 
-      return { ok: true as const };
+      return { ok: true };
     },
     [dataSource]
   );
@@ -1103,21 +1479,27 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         return { ok: false as const, errors: check.errors };
       }
 
+      const trimmedReason = reason.trim();
+      if (trimmedReason.length < UI_WEIGHT_CHANGE_REASON_MIN_LENGTH) {
+        return {
+          ok: false as const,
+          errors: [
+            `Alasan kebijakan perubahan bobot wajib diisi minimal ${UI_WEIGHT_CHANGE_REASON_MIN_LENGTH} karakter untuk jejak audit terbuka.`,
+          ],
+        };
+      }
+
       if (dataSource === "api") {
         try {
           const res = await fetch("/api/weights", {
             method: "PUT",
-            headers: {
+            headers: buildAuthHeaders(sessionRef.current, "admin_dinas", {
               "Content-Type": "application/json",
-              "X-Scope-Role": "admin_dinas",
-            },
+            }),
             body: JSON.stringify({
               ...next,
-              reason:
-                reason.trim() ||
-                "Penyesuaian bobot prioritas melalui Dasbor Dinas.",
-              updated_by: "Admin Dinas",
-              changed_by_role: "admin_dinas",
+              reason: trimmedReason,
+              updated_by: sessionRef.current.displayName || "Admin Dinas",
             }),
           });
           const body = (await res.json()) as {
@@ -1156,6 +1538,18 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      if (
+        sessionRef.current.authenticated &&
+        sessionRef.current.role !== "admin_dinas"
+      ) {
+        return {
+          ok: false as const,
+          errors: [
+            "Hanya peran Admin Dinas Kabupaten yang berwenang mengubah konfigurasi bobot prioritas.",
+          ],
+        };
+      }
+
       const nowIso = new Date().toISOString();
       const nextWeights: PriorityWeights = {
         id: 1,
@@ -1163,7 +1557,7 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         w_safety: Math.round(next.w_safety * 100) / 100,
         w_students: Math.round(next.w_students * 100) / 100,
         w_waiting: Math.round(next.w_waiting * 100) / 100,
-        updated_by: "Admin Dinas",
+        updated_by: sessionRef.current.displayName || "Admin Dinas",
         updated_at: nowIso,
       };
 
@@ -1174,9 +1568,8 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         w_safety: nextWeights.w_safety,
         w_students: nextWeights.w_students,
         w_waiting: nextWeights.w_waiting,
-        changed_by_role: "Admin Dinas",
-        reason:
-          reason.trim() || "Penyesuaian bobot prioritas melalui Dasbor Dinas.",
+        changed_by_role: "admin_dinas",
+        reason: trimmedReason,
         created_at: nowIso,
       };
 
@@ -1202,7 +1595,7 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         w_students: 0.15,
         w_waiting: 0.15,
       },
-      "Dikembalikan ke bobot default (35/35/15/15)."
+      "Mengembalikan bobot prioritas ke konfigurasi standar awal PRD v2.0 (35/35/15/15)."
     );
   }, [updateWeights]);
 
@@ -1229,10 +1622,9 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
         try {
           const res = await fetch(`/api/schools/${schoolId}`, {
             method: "PATCH",
-            headers: {
+            headers: buildAuthHeaders(sessionRef.current, "admin_dinas", {
               "Content-Type": "application/json",
-              "X-Scope-Role": "admin_dinas",
-            },
+            }),
             body: JSON.stringify(parsedPatch.data),
           });
           const body = (await res.json()) as {
@@ -1263,6 +1655,17 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
                 : "Gagal menghubungi server pembaruan sekolah.",
           };
         }
+      }
+
+      if (
+        sessionRef.current.authenticated &&
+        sessionRef.current.role !== "admin_dinas"
+      ) {
+        return {
+          ok: false as const,
+          error:
+            "Pemutakhiran direktori profil sekolah hanya dapat dilakukan oleh peran Admin Dinas Kabupaten.",
+        };
       }
 
       const target = stateRef.current.schools.find((s) => s.id === schoolId);
@@ -1313,10 +1716,12 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     const fresh = buildInitialState();
-    setState(fresh);
+    setState((prev) => ({ ...fresh, role: prev.role }));
     setServerKpi(null);
+    setPublicFeedbacks([]);
     try {
       window.localStorage.removeItem(STORAGE_KEY);
+      window.localStorage.removeItem(FEEDBACK_STORAGE_KEY);
     } catch {
       // ignore
     }
@@ -1349,10 +1754,15 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
       ...state,
       hydrated,
       dataSource,
+      session,
+      publicFeedbacks,
       kpi,
       schoolMap,
       pendingCount,
       setRole,
+      loginSession,
+      logoutSession,
+      submitPublicAuditFeedback,
       submitReport,
       verifyReport,
       retriageReport,
@@ -1366,10 +1776,15 @@ export function ScopeProvider({ children }: { children: React.ReactNode }) {
       state,
       hydrated,
       dataSource,
+      session,
+      publicFeedbacks,
       kpi,
       schoolMap,
       pendingCount,
       setRole,
+      loginSession,
+      logoutSession,
+      submitPublicAuditFeedback,
       submitReport,
       verifyReport,
       retriageReport,

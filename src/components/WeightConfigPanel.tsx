@@ -2,13 +2,17 @@
 
 import React, { useEffect, useId, useMemo, useState } from "react";
 import {
+  ArrowDownRight,
+  ArrowUpRight,
   ChevronDown,
   History,
+  Lock,
   Minus,
   Plus,
   RotateCcw,
   Save,
   Scale,
+  ShieldAlert,
 } from "lucide-react";
 import {
   CivicAlert,
@@ -17,18 +21,37 @@ import {
   SpringNumber,
   type PartitionSegment,
 } from "@/components/ui/CivicPrimitives";
-import { validateWeightGuardrails } from "@/lib/scoring";
+import {
+  UI_WEIGHT_CHANGE_REASON_MIN_LENGTH,
+  computeWeightRankShiftPreview,
+  validateWeightGuardrails,
+} from "@/lib/scoring";
 import { useScopeStore } from "@/lib/scope-store";
-import { cn, formatActorRoleLabel, formatDateTimeId } from "@/lib/utils";
+import {
+  cn,
+  formatActorRoleLabel,
+  formatDateTimeId,
+  formatScoreId,
+} from "@/lib/utils";
 
 /**
- * Interactive Weight Config Panel with shared PartitionBar (60% K+B guardrail tick),
- * SpringNumber readouts, tactile -5%/+5% sliders, and CollapsibleDisclosure audit log.
+ * Interactive Weight Governance Panel with 60% K+B guardrail, live Rank-Shift Impact Preview,
+ * mandatory >= 15-char policy audit reason, and open changelog audit timeline.
  */
 export function WeightConfigPanel() {
-  const { weights, weightHistory, updateWeights, resetWeightsToDefault } =
-    useScopeStore();
+  const {
+    reports,
+    schoolMap,
+    weights,
+    weightHistory,
+    session,
+    updateWeights,
+    resetWeightsToDefault,
+  } = useScopeStore();
   const auditId = useId();
+
+  const isReadOnlyForRole =
+    session.authenticated && session.role !== "admin_dinas";
 
   const [dPct, setDPct] = useState(Math.round(weights.w_damage * 100));
   const [bPct, setBPct] = useState(Math.round(weights.w_safety * 100));
@@ -36,6 +59,7 @@ export function WeightConfigPanel() {
   const [tPct, setTPct] = useState(Math.round(weights.w_waiting * 100));
   const [reason, setReason] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(true);
 
   useEffect(() => {
@@ -45,31 +69,66 @@ export function WeightConfigPanel() {
     setTPct(Math.round(weights.w_waiting * 100));
   }, [weights]);
 
-  const draftWeights = {
-    w_damage: dPct / 100,
-    w_safety: bPct / 100,
-    w_students: sPct / 100,
-    w_waiting: tPct / 100,
-  };
+  const draftWeights = useMemo(
+    () => ({
+      w_damage: dPct / 100,
+      w_safety: bPct / 100,
+      w_students: sPct / 100,
+      w_waiting: tPct / 100,
+    }),
+    [dPct, bPct, sPct, tPct]
+  );
+
   const validation = validateWeightGuardrails(draftWeights);
   const totalPct = dPct + bPct + sPct + tPct;
   const physicalSafetyPct = dPct + bPct;
+  const reasonTrimmedLen = reason.trim().length;
+  const isReasonValid = reasonTrimmedLen >= UI_WEIGHT_CHANGE_REASON_MIN_LENGTH;
+
+  const hasWeightChanges =
+    dPct !== Math.round(weights.w_damage * 100) ||
+    bPct !== Math.round(weights.w_safety * 100) ||
+    sPct !== Math.round(weights.w_students * 100) ||
+    tPct !== Math.round(weights.w_waiting * 100);
+
+  // Live Rank-Shift Impact Preview across officially ranked reports
+  const rankShiftItems = useMemo(() => {
+    if (!validation.valid) return [];
+    return computeWeightRankShiftPreview(reports, weights, draftWeights);
+  }, [reports, weights, draftWeights, validation.valid]);
+
+  const shiftedRankCount = useMemo(
+    () => rankShiftItems.filter((item) => item.rank_delta !== 0).length,
+    [rankShiftItems]
+  );
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitError(null);
+    if (isReadOnlyForRole) return;
+    if (!isReasonValid) {
+      setSubmitError(
+        `Alasan kebijakan wajib diisi minimal ${UI_WEIGHT_CHANGE_REASON_MIN_LENGTH} karakter sebelum menerapkan perubahan bobot.`
+      );
+      return;
+    }
+
     const res = await updateWeights(draftWeights, reason);
     if (res.ok) {
       setReason("");
       setFeedback(
-        "Bobot prioritas resmi diperbarui dan seluruh urutan antrean sekolah telah dihitung ulang secara deterministik."
+        "Bobot prioritas resmi diperbarui, dicatat di log audit terbuka (/publik), dan seluruh urutan antrean sekolah telah dihitung ulang."
       );
       setTimeout(() => setFeedback(null), 5000);
     } else if (res.errors.length > 0) {
       setFeedback(null);
+      setSubmitError(res.errors.join(" "));
     }
   };
 
   const handleReset = async () => {
+    if (isReadOnlyForRole) return;
+    setSubmitError(null);
     await resetWeightsToDefault();
     setFeedback("Bobot dikembalikan ke standar awal (35% / 35% / 15% / 15%).");
     setTimeout(() => setFeedback(null), 4000);
@@ -152,10 +211,11 @@ export function WeightConfigPanel() {
               </h2>
             </div>
             <p className="max-w-2xl text-xs leading-relaxed text-[#646964]">
-              Untuk melindungi sekolah dasar kecil di wilayah 3T dari bias
-              jumlah siswa, gabungan bobot Kerusakan (K) + Keselamatan (B)
-              dikunci minimal 60%, sedangkan Dampak Siswa (D) dan Lama Tunggu
-              (T) dibatasi 5%–25%.
+              Model Hibrida Terkunci Guardrail: gabungan Kerusakan (K) +
+              Keselamatan (B) dikunci minimal 60%, Dampak Siswa (D) dan Lama
+              Tunggu (T) dibatasi 5%–25%, serta seluruh perubahan dan alasannya
+              ditampilkan terbuka di{" "}
+              <code className="font-mono">/publik</code>.
             </p>
           </div>
 
@@ -176,6 +236,19 @@ export function WeightConfigPanel() {
             />
           </button>
         </div>
+
+        {isReadOnlyForRole && (
+          <CivicAlert
+            variant="info"
+            icon={<Lock className="h-4 w-4" />}
+            className="mt-4"
+            title="Mode Baca Saja — Pengaturan Bobot Khusus Admin Dinas Kabupaten"
+          >
+            Anda dapat mensimulasikan dampak pergeseran bobot di bawah ini,
+            namun penyimpanan permanen hanya diizinkan bagi peran{" "}
+            <code className="font-mono">admin_dinas</code>.
+          </CivicAlert>
+        )}
 
         {/* Shared Interactive PartitionBar with 60% Physical + Safety Threshold */}
         <div className="mt-5">
@@ -347,6 +420,111 @@ export function WeightConfigPanel() {
             </span>
           </div>
 
+          {/* Live Rank-Shift Impact Preview (Task 9) */}
+          {validation.valid && rankShiftItems.length > 0 && (
+            <div className="overflow-hidden rounded-xl border border-[#e2dfd6] bg-[#faf9f5]">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#efede6] bg-white px-4 py-2.5 text-xs">
+                <div className="font-semibold text-[#1a1c19]">
+                  Pratinjau Pergeseran Peringkat (Rank-Shift Impact Preview)
+                </div>
+                <span
+                  className={cn(
+                    "rounded px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums",
+                    !hasWeightChanges
+                      ? "bg-[#f1efe8] text-[#535853]"
+                      : shiftedRankCount > 0
+                        ? "bg-[#fef8ec] text-[#8f510d] ring-1 ring-[#eed39d]"
+                        : "bg-[#edf7f1] text-[#1b603b] ring-1 ring-[#b8dfc6]"
+                  )}
+                >
+                  {!hasWeightChanges
+                    ? "Belum ada perubahan draf"
+                    : shiftedRankCount > 0
+                      ? `${shiftedRankCount} sekolah bergeser peringkat`
+                      : "Urutan peringkat tetap (skor diperbarui)"}
+                </span>
+              </div>
+
+              <div className="divide-y divide-[#efede6] text-xs">
+                {rankShiftItems.map((item) => {
+                  const sch = schoolMap.get(item.school_id);
+                  const movedUp = item.rank_delta > 0;
+                  const movedDown = item.rank_delta < 0;
+                  return (
+                    <div
+                      key={item.report_id}
+                      className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="font-mono text-xs font-bold tabular-nums text-[#1a1c19]">
+                          #{item.new_rank}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate font-semibold text-[#1a1c19]">
+                              {sch?.name ?? item.report_code}
+                            </span>
+                            {sch?.is_remote_3t && (
+                              <span className="font-mono text-[10px] font-semibold text-[#3b428a]">
+                                · 3T
+                              </span>
+                            )}
+                            {item.is_safety_fast_track && (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-[#9f1d22]">
+                                <ShieldAlert className="h-3 w-3" />
+                                Fast-Track
+                              </span>
+                            )}
+                          </div>
+                          <span className="font-mono text-[10px] tabular-nums text-[#646964]">
+                            {item.report_code} · Skor{" "}
+                            {formatScoreId(item.old_score)} →{" "}
+                            <strong className="text-[#1a1c19]">
+                              {formatScoreId(item.new_score)}
+                            </strong>
+                            {item.score_delta !== 0 && (
+                              <span
+                                className={cn(
+                                  "ml-1",
+                                  item.score_delta > 0
+                                    ? "text-[#1b603b]"
+                                    : "text-[#8f510d]"
+                                )}
+                              >
+                                ({item.score_delta > 0 ? "+" : ""}
+                                {formatScoreId(item.score_delta)})
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 font-mono text-[11px] font-semibold tabular-nums">
+                        {movedUp ? (
+                          <span className="inline-flex items-center gap-0.5 rounded bg-[#edf7f1] px-2 py-0.5 text-[#1b603b] ring-1 ring-[#b8dfc6]">
+                            <ArrowUpRight className="h-3.5 w-3.5" />
+                            Naik #{item.old_rank} → #{item.new_rank} (+
+                            {item.rank_delta})
+                          </span>
+                        ) : movedDown ? (
+                          <span className="inline-flex items-center gap-0.5 rounded bg-[#fef8ec] px-2 py-0.5 text-[#8f510d] ring-1 ring-[#eed39d]">
+                            <ArrowDownRight className="h-3.5 w-3.5" />
+                            Turun #{item.old_rank} → #{item.new_rank} (
+                            {item.rank_delta})
+                          </span>
+                        ) : (
+                          <span className="text-[#737873]">
+                            Tetap #{item.new_rank}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {!validation.valid && (
             <CivicAlert
               variant="error"
@@ -360,34 +538,75 @@ export function WeightConfigPanel() {
             </CivicAlert>
           )}
 
+          {submitError && <CivicAlert variant="error">{submitError}</CivicAlert>}
           {feedback && <CivicAlert variant="success">{feedback}</CivicAlert>}
 
-          <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:items-center">
-            <input
-              type="text"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="Catat alasan kebijakan perubahan bobot (terekam permanen di riwayat audit)..."
-              className="min-h-10 flex-1 rounded-lg border border-[#cfc9bc] bg-white px-3 py-2 text-xs text-[#1a1c19] placeholder:text-[#8b8f8b]"
-            />
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={handleReset}
-                className="scope-press inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[#cfc9bc] bg-white px-3.5 py-2 text-xs font-semibold text-[#535853] hover:bg-[#f1efe8] hover:text-[#1a1c19]"
+          {/* Mandatory Policy Audit Reason (>= 15 chars) */}
+          <div className="space-y-2 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <label
+                htmlFor="weight-policy-reason"
+                className="font-semibold text-[#1a1c19]"
               >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Standar (35/35/15/15)
-              </button>
-              <button
-                type="submit"
-                disabled={!validation.valid}
-                className="scope-press inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#134e4a] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0e3b38] disabled:cursor-not-allowed disabled:bg-[#cfc9bc]"
+                Alasan Kebijakan Perubahan Bobot (Wajib &amp; Tampil di /publik)
+                *
+              </label>
+              <span
+                className={cn(
+                  "font-mono text-[11px] font-semibold tabular-nums",
+                  isReasonValid ? "text-[#1b603b]" : "text-[#8f510d]"
+                )}
               >
-                <Save className="h-3.5 w-3.5" />
-                Terapkan Bobot
-              </button>
+                {reasonTrimmedLen} / {UI_WEIGHT_CHANGE_REASON_MIN_LENGTH}{" "}
+                karakter min.
+              </span>
             </div>
+
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+              <input
+                id="weight-policy-reason"
+                type="text"
+                disabled={isReadOnlyForRole}
+                value={reason}
+                onChange={(e) => {
+                  setReason(e.target.value);
+                  if (submitError) setSubmitError(null);
+                }}
+                placeholder="Contoh: Penyesuaian tanggap musim hujan Q4 menaikkan bobot keselamatan sesuai arahan Disdik..."
+                className="min-h-10 flex-1 rounded-lg border border-[#cfc9bc] bg-white px-3 py-2 text-xs text-[#1a1c19] placeholder:text-[#8b8f8b] disabled:bg-[#f1efe8]"
+              />
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={isReadOnlyForRole}
+                  onClick={handleReset}
+                  className="scope-press inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[#cfc9bc] bg-white px-3.5 py-2 text-xs font-semibold text-[#535853] hover:bg-[#f1efe8] hover:text-[#1a1c19] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Standar (35/35/15/15)
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    !validation.valid || !isReasonValid || isReadOnlyForRole
+                  }
+                  title={
+                    !isReasonValid
+                      ? `Isi alasan kebijakan minimal ${UI_WEIGHT_CHANGE_REASON_MIN_LENGTH} karakter terlebih dahulu`
+                      : undefined
+                  }
+                  className="scope-press inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#134e4a] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0e3b38] disabled:cursor-not-allowed disabled:bg-[#cfc9bc]"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  Terapkan Bobot
+                </button>
+              </div>
+            </div>
+            <p className="text-[11px] text-[#737873]">
+              Rekomendasi tata kelola: bobot idealnya ditetapkan per siklus
+              perencanaan anggaran (triwulan/semester) agar tidak menggeser
+              antrean secara mendadak menjelang penetapan pagu.
+            </p>
           </div>
         </form>
       </section>
@@ -401,8 +620,8 @@ export function WeightConfigPanel() {
                 Riwayat Audit Perubahan Bobot Prioritas
               </h3>
               <p className="text-xs text-[#646964]">
-                Setiap perubahan rasio w₁–w₄ dicatat terbuka untuk mencegah
-                intervensi antrean secara diam-diam.
+                Setiap perubahan rasio w₁–w₄ dicatat permanen dan juga
+                ditampilkan terbuka pada Papan Publik.
               </p>
             </div>
             <span className="font-mono text-xs tabular-nums text-[#737873]">

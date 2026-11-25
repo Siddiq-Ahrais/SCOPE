@@ -1,4 +1,4 @@
-export type RoleType = "kepala_sekolah" | "admin_dinas" | "publik";
+export type RoleType = "kepala_sekolah" | "korwil_3t" | "admin_dinas" | "publik";
 export type DamageCategory = "atap" | "sanitasi" | "kelistrikan";
 export type DamageScope = "ruang_tertentu" | "fasilitas_bersama" | "seluruh_sekolah";
 export type ReportStatus = "submitted" | "verified" | "budgeted" | "in_progress" | "completed";
@@ -140,6 +140,45 @@ export interface ReportRecord {
 export interface Report extends Omit<ReportRecord, "checklist_progress_json"> {
   checklist_progress_json: boolean[];
   status_history: StatusHistoryEntry[];
+  ai_analysis_detail?: AiAnalysisDetail | null;
+  ai_quarantined?: boolean;
+  photos_redacted?: boolean;
+  photos_redaction_reason?: PublicPhotoRedactionReason | null;
+  photos_redaction_message?: string | null;
+}
+
+export interface ScopeSession {
+  authenticated: boolean;
+  role: RoleType;
+  displayName: string;
+  schoolId: string | null;
+  district: string | null;
+  adminToken: string | null;
+  isDemoSession: boolean;
+  loggedInAt: string | null;
+}
+
+export type PublicFeedbackRelation =
+  | "orang_tua"
+  | "komite_sekolah"
+  | "kepala_sekolah"
+  | "warga";
+
+export type PublicFeedbackIssueType =
+  | "konfirmasi_sesuai"
+  | "belum_tuntas"
+  | "foto_tidak_sesuai"
+  | "kualitas_kurang";
+
+export interface PublicAuditFeedback {
+  id: string;
+  report_id: string;
+  report_code: string;
+  reporter_name: string;
+  reporter_relation: PublicFeedbackRelation;
+  issue_type: PublicFeedbackIssueType;
+  comment: string;
+  created_at: string;
 }
 
 export interface KpiSummary {
@@ -164,6 +203,10 @@ export interface ReportWithSchool extends ReportRecord {
   is_suspected_emergency: boolean;
   rank?: number | null;
   rank_explanation: string;
+  /** Parsed 5-part structured AI commentary when stored in ai_hazard_summary. */
+  ai_analysis_detail?: AiAnalysisDetail | null;
+  /** True when report photos were quarantined by Dual-Gate retriage. */
+  ai_quarantined?: boolean;
 }
 
 export interface PublicReportItem {
@@ -184,6 +227,7 @@ export interface PublicReportItem {
   verification_tier: VerificationTier | null;
   ai_severity: SeverityLabel | null;
   ai_hazard_summary: string | null;
+  ai_analysis_detail?: AiAnalysisDetail | null;
   ai_detections_json: DamageDetection[];
   final_k: number | null;
   final_b: number | null;
@@ -200,4 +244,25 @@ export interface PublicReportItem {
     "id" | "npsn" | "name" | "district" | "regency" | "latitude" | "longitude" | "student_count" | "is_remote_3t"
   >;
   status_history: ReportStatusHistoryEntry[];
+  /** True when photos_json was redacted (AI fallback unscreened / quarantine). */
+  photos_redacted?: boolean;
+  photos_redaction_reason?: PublicPhotoRedactionReason | null;
+  photos_redaction_message?: string | null;
 }
+
+/** 5-part structured Indonesian AI technical commentary (serialized into ai_hazard_summary). */
+export interface AiAnalysisDetail {
+  visual_observation: string;
+  k_rationale: string;
+  safety_risk_b: string;
+  interim_mitigation: string;
+  visual_limitations: string;
+}
+
+export type AiRejectionCode =
+  | "PRIVACY_FACE_DETECTED"
+  | "PRIVACY_HUMAN_SUBJECT"
+  | "IRRELEVANT_PHOTO"
+  | "IRRELEVANT_COMPLETION_PHOTO";
+
+export type PublicPhotoRedactionReason = "ai_fallback_unscreened" | "ai_quarantine";

@@ -1,18 +1,25 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
   Building2,
   ClipboardList,
+  Compass,
+  EyeOff,
   FilterX,
   LayoutGrid,
   LayoutList,
+  Lock,
+  LogIn,
   RotateCcw,
   Save,
   Scale,
   Search,
   ShieldAlert,
+  ShieldCheck,
+  Zap,
 } from "lucide-react";
 import { KpiCards } from "@/components/KpiCards";
 import { PriorityExplainCard } from "@/components/PriorityExplainCard";
@@ -59,7 +66,8 @@ const VIEW_MODE_OPTIONS: SegmentedTabOption<TriageViewMode>[] = [
 ];
 
 export default function DinasPage() {
-  const { reports, schools, schoolMap, kpi, updateSchool } = useScopeStore();
+  const { reports, schools, schoolMap, kpi, session, loginSession, updateSchool } =
+    useScopeStore();
   const [activeTab, setActiveTab] = useState<DinasTab>("antrean");
   const [viewMode, setViewMode] = useState<TriageViewMode>("table");
 
@@ -72,7 +80,7 @@ export default function DinasPage() {
 
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
 
-  // Admin Dinas school directory state (FR-01)
+  // Admin Dinas school directory state
   const [schoolSearch, setSchoolSearch] = useState("");
   const [editingSchool, setEditingSchool] = useState<School | null>(null);
   const [editStudentCount, setEditStudentCount] = useState<number>(100);
@@ -83,6 +91,12 @@ export default function DinasPage() {
     ok: boolean;
     message: string;
   } | null>(null);
+
+  const isKorwilSession =
+    session.authenticated && session.role === "korwil_3t";
+  const isAdminSession =
+    session.authenticated && session.role === "admin_dinas";
+  const isGovernanceSession = isAdminSession || isKorwilSession;
 
   // Live faceted filter counts
   const chipCounts = useMemo(() => {
@@ -117,7 +131,7 @@ export default function DinasPage() {
     { id: "all", label: "Semua Laporan", count: chipCounts.all },
     {
       id: "fast_track",
-      label: "Darurat / Dugaan",
+      label: "Darurat / Prioritas Survei",
       count: chipCounts.fast_track,
     },
     { id: "remote_3t", label: "Wilayah 3T", count: chipCounts.remote_3t },
@@ -207,6 +221,7 @@ export default function DinasPage() {
     reports.find((r) => r.id === selectedReportId) ?? null;
 
   const openSchoolEditor = (school: School) => {
+    if (isKorwilSession) return;
     setEditingSchool(school);
     setEditStudentCount(school.student_count);
     setEditLat(school.latitude);
@@ -245,6 +260,7 @@ export default function DinasPage() {
             report={report}
             school={school}
             rank={null}
+            blindAiPreview={report.status === "submitted"}
             footer={
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs text-[#646964]">
@@ -253,7 +269,7 @@ export default function DinasPage() {
                   </strong>{" "}
                   ·{" "}
                   {report.status === "submitted"
-                    ? "Menunggu penetapan nilai akhir K & B oleh petugas"
+                    ? "Blind-First aktif: pilih nilai K & B mandiri sebelum membuka telaah AI"
                     : report.verification_tier === "korwil_3t"
                       ? "Diverifikasi melalui jalur Korwil 3T"
                       : "Diverifikasi petugas Dinas Kabupaten"}
@@ -284,22 +300,143 @@ export default function DinasPage() {
     <div className="space-y-6">
       {/* Editorial Header */}
       <header className="border-b border-[#e2dfd6] pb-5">
-        <div className="text-xs font-semibold text-[#134e4a]">
-          Dinas Pendidikan &amp; Korwil 3T
+        <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#134e4a]">
+          <span className="rounded bg-[#f2f3fb] px-2 py-0.5 text-[#3b428a] ring-1 ring-[#cfd3ee]">
+            Tata Kelola &amp; Verifikasi
+          </span>
+          <span>Dinas Pendidikan Kabupaten &amp; Korwil 3T</span>
         </div>
-        <h1 className="mt-1.5 text-2xl font-bold tracking-[-0.02em] text-[#1a1c19] sm:text-3xl">
+        <h1 className="mt-2 text-2xl font-bold tracking-[-0.02em] text-[#1a1c19] sm:text-3xl">
           Dasbor Verifikasi &amp; Pengaturan Prioritas
         </h1>
         <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[#535853]">
-          Periksa bukti foto sekolah tanpa bias estimasi awal, tetapkan nilai
-          akhir kerusakan dan keselamatan, atur bobot prioritas dengan batas
-          kewajaran, serta kelola referensi jumlah siswa sekolah.
+          Periksa bukti foto sekolah dengan mekanisme Blind-First anti-anchoring,
+          tetapkan nilai akhir kerusakan dan keselamatan, atur bobot prioritas
+          dalam batas kewajaran, serta kelola referensi jumlah siswa sekolah.
         </p>
       </header>
 
+      {/* Role Session Banner */}
+      {isGovernanceSession ? (
+        <div
+          className={cn(
+            "flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs",
+            isKorwilSession
+              ? "border-[#cfd3ee] bg-[#f2f3fb]/80"
+              : "border-[#b6d8d2] bg-[#eaf4f2]/65"
+          )}
+        >
+          <div className="flex items-center gap-2.5">
+            <span
+              className={cn(
+                "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white ring-1",
+                isKorwilSession
+                  ? "text-[#3b428a] ring-[#cfd3ee]"
+                  : "text-[#134e4a] ring-[#b6d8d2]"
+              )}
+            >
+              {isKorwilSession ? (
+                <Compass className="h-4 w-4" />
+              ) : (
+                <ShieldCheck className="h-4 w-4" />
+              )}
+            </span>
+            <div>
+              <div className="flex flex-wrap items-center gap-2 font-semibold text-[#1a1c19]">
+                <span>{session.displayName}</span>
+                <span
+                  className={cn(
+                    "rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ring-1",
+                    isKorwilSession
+                      ? "bg-white text-[#3b428a] ring-[#cfd3ee]"
+                      : "bg-white text-[#134e4a] ring-[#b6d8d2]"
+                  )}
+                >
+                  {isKorwilSession
+                    ? `Korwil 3T · Lapis 1${session.district ? ` (${session.district})` : ""}`
+                    : "Admin Dinas · Akses Penuh"}
+                </span>
+              </div>
+              <p className="mt-0.5 text-[#535853]">
+                {isKorwilSession
+                  ? "Fokus verifikasi lapangan Lapis 1 sekolah wilayah 3T. Perubahan bobot, direktori SD, dan tahap anggaran dikunci khusus Admin Dinas."
+                  : "Berwenang penuh memverifikasi laporan, memajukan 5 tahap perbaikan, memperbarui direktori SD, dan mengatur bobot prioritas."}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {isKorwilSession && specialFilter !== "remote_3t" && (
+              <button
+                type="button"
+                onClick={() => setSpecialFilter("remote_3t")}
+                className="scope-press rounded-lg bg-[#3b428a] px-3 py-1.5 font-semibold text-white hover:bg-[#2d336d]"
+              >
+                Saring Sekolah 3T ({chipCounts.remote_3t})
+              </button>
+            )}
+            <Link
+              href="/login"
+              className="scope-press rounded-lg border border-[#cfc9bc] bg-white px-3 py-1.5 font-semibold text-[#1a1c19] hover:bg-[#f1efe8]"
+            >
+              Ganti Peran
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <CivicAlert
+          variant="info"
+          icon={<LogIn className="h-4 w-4" />}
+          title="Masuk sebagai Admin Dinas atau Korwil 3T untuk menyimpan verifikasi & mutasi resmi"
+          action={
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  loginSession({
+                    role: "admin_dinas",
+                    displayName: "Admin Dinas Pendidikan (Demo)",
+                    isDemoSession: true,
+                  })
+                }
+                className="scope-press inline-flex items-center gap-1 rounded-lg bg-[#134e4a] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0e3b38]"
+              >
+                <Zap className="h-3.5 w-3.5" />
+                Demo Admin Dinas
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  loginSession({
+                    role: "korwil_3t",
+                    district: "Semua Wilayah 3T",
+                    displayName: "Korwil 3T (Demo)",
+                    isDemoSession: true,
+                  })
+                }
+                className="scope-press inline-flex items-center gap-1 rounded-lg border border-[#cfd3ee] bg-[#f2f3fb] px-2.5 py-1.5 text-xs font-semibold text-[#3b428a] hover:bg-[#e5e7f8]"
+              >
+                <Compass className="h-3.5 w-3.5" />
+                Demo Korwil 3T
+              </button>
+              <Link
+                href="/login"
+                className="scope-press rounded-lg border border-[#cfc9bc] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1a1c19] hover:bg-[#f1efe8]"
+              >
+                /login
+              </Link>
+            </div>
+          }
+        >
+          Header peran <code className="font-mono">X-Scope-Role</code> mengikuti
+          sesi aktif Anda. Pilih akun demo 1-klik di samping atau masuk lewat{" "}
+          <code className="font-mono">/login</code> untuk menyertakan token
+          admin bila server mengaktifkannya.
+        </CivicAlert>
+      )}
+
       <KpiCards kpi={kpi} />
 
-      {/* Bookmark-Style Dossier Tabs with Sliding Accent Rail */}
+      {/* Bookmark-Style Dossier Tabs */}
       <BookmarkTabs
         ariaLabel="Sub-ruang kerja Dinas Pendidikan"
         value={activeTab}
@@ -428,7 +565,6 @@ export default function DinasPage() {
                   laporan
                 </span>
 
-                {/* Desktop View Toggle: SlidingPillTabs Tabel vs Kartu */}
                 <div className="hidden md:block">
                   <SegmentedTabs<TriageViewMode>
                     ariaLabel="Mode tampilan antrean"
@@ -443,7 +579,6 @@ export default function DinasPage() {
           </div>
 
           {sortedQueue.length === 0 ? (
-            /* Upgraded Empty Filter State (21st.dev @cnippet-dev/empty) */
             <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#cfc9bc] bg-white px-6 py-12 text-center">
               <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#e2dfd6] bg-[#faf9f5] text-[#646964]">
                 <FilterX className="h-5 w-5" />
@@ -468,10 +603,9 @@ export default function DinasPage() {
             renderCardList()
           ) : (
             <>
-              {/* Mobile Card Fallback (< md) */}
               {renderCardList("md:hidden")}
 
-              {/* High-Density Hairline Triage Table (>= md, Strict Max 2 Badges per Row) */}
+              {/* High-Density Hairline Triage Table with Blind-First Masking on Submitted Reports */}
               <div className="hidden overflow-hidden rounded-xl border border-[#e2dfd6] bg-white md:block">
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-left text-xs">
@@ -489,13 +623,13 @@ export default function DinasPage() {
                     <tbody className="divide-y divide-[#efede6]">
                       {sortedQueue.map((report) => {
                         const school = schoolMap.get(report.school_id);
+                        const isSubmitted = report.status === "submitted";
                         const effectiveK =
                           report.final_k ?? report.ai_recommended_k ?? 1;
                         const effectiveB =
                           report.final_b ?? report.ai_recommended_b ?? 1;
                         const isSuspected =
-                          report.status === "submitted" &&
-                          report.ai_recommended_b === 5;
+                          isSubmitted && report.ai_recommended_b === 5;
                         const isFinal = report.final_k !== null;
 
                         return (
@@ -508,38 +642,54 @@ export default function DinasPage() {
                                 "border-l-4 border-l-[#b42318] bg-[#fdfaf9]"
                             )}
                           >
-                            {/* Col 1: Priority Score + At Most 1 Emergency Badge */}
+                            {/* Col 1: Official Score OR Blind-First Unassessed Indicator */}
                             <td className="px-4 py-3.5">
-                              <div
-                                className={cn(
-                                  "font-mono text-base font-bold",
-                                  report.is_safety_fast_track
-                                    ? "text-[#9f1d22]"
-                                    : "text-[#1a1c19]"
-                                )}
-                              >
-                                <SpringNumber
-                                  value={report.priority_score}
-                                  decimals={2}
-                                />
-                                <span className="font-sans text-[11px] font-normal text-[#737873]">
-                                  /5,00
-                                </span>
-                              </div>
-                              {report.is_safety_fast_track ? (
-                                <span className="mt-1 inline-flex items-center gap-1 rounded bg-[#fdf2f2] px-1.5 py-0.5 text-[10px] font-semibold text-[#9f1d22] ring-1 ring-[#efcaca]">
-                                  <ShieldAlert className="h-3 w-3" />
-                                  Darurat B=5
-                                </span>
-                              ) : isSuspected ? (
-                                <span className="mt-1 inline-flex items-center gap-1 rounded bg-[#fef8ec] px-1.5 py-0.5 text-[10px] font-semibold text-[#8f510d] ring-1 ring-[#eed39d]">
-                                  <AlertTriangle className="h-3 w-3" />
-                                  Dugaan B=5
-                                </span>
+                              {isSubmitted ? (
+                                <div>
+                                  <div className="inline-flex items-center gap-1 text-xs font-semibold text-[#535853]">
+                                    <EyeOff className="h-3.5 w-3.5 text-[#737873]" />
+                                    Belum Dinilai
+                                  </div>
+                                  {isSuspected ? (
+                                    <span className="mt-1 inline-flex items-center gap-1 rounded bg-[#fef8ec] px-1.5 py-0.5 text-[10px] font-semibold text-[#8f510d] ring-1 ring-[#eed39d]">
+                                      <AlertTriangle className="h-3 w-3" />
+                                      Prioritas Survei
+                                    </span>
+                                  ) : (
+                                    <span className="mt-0.5 block text-[11px] text-[#737873]">
+                                      Blind-First aktif
+                                    </span>
+                                  )}
+                                </div>
                               ) : (
-                                <span className="mt-0.5 block text-[11px] text-[#737873]">
-                                  {isFinal ? "Skor resmi" : "Estimasi awal"}
-                                </span>
+                                <>
+                                  <div
+                                    className={cn(
+                                      "font-mono text-base font-bold",
+                                      report.is_safety_fast_track
+                                        ? "text-[#9f1d22]"
+                                        : "text-[#1a1c19]"
+                                    )}
+                                  >
+                                    <SpringNumber
+                                      value={report.priority_score}
+                                      decimals={2}
+                                    />
+                                    <span className="font-sans text-[11px] font-normal text-[#737873]">
+                                      /5,00
+                                    </span>
+                                  </div>
+                                  {report.is_safety_fast_track ? (
+                                    <span className="mt-1 inline-flex items-center gap-1 rounded bg-[#fdf2f2] px-1.5 py-0.5 text-[10px] font-semibold text-[#9f1d22] ring-1 ring-[#efcaca]">
+                                      <ShieldAlert className="h-3 w-3" />
+                                      Darurat B=5
+                                    </span>
+                                  ) : (
+                                    <span className="mt-0.5 block text-[11px] text-[#737873]">
+                                      Skor resmi
+                                    </span>
+                                  )}
+                                </>
                               )}
                             </td>
 
@@ -566,7 +716,7 @@ export default function DinasPage() {
                               )}
                             </td>
 
-                            {/* Col 3: Category & Photo Proof (Hairline Metadata) */}
+                            {/* Col 3: Category & Photo Proof (AI label hidden until verified) */}
                             <td className="px-4 py-3.5">
                               <div className="font-medium text-[#1a1c19]">
                                 {CATEGORY_LABELS[report.category]}
@@ -579,7 +729,9 @@ export default function DinasPage() {
                                 <span>
                                   {report.ai_status === "fallback_manual"
                                     ? "Fallback manual"
-                                    : `AI: ${report.ai_severity ?? "–"}`}
+                                    : isSubmitted
+                                      ? "Telaah AI terkunci"
+                                      : `AI: ${report.ai_severity ?? "–"}`}
                                 </span>
                               </div>
                               {report.completion_photos_json.length > 0 && (
@@ -594,19 +746,19 @@ export default function DinasPage() {
                               )}
                             </td>
 
-                            {/* Col 4: Unified Monospace K·B·D·T Strip */}
+                            {/* Col 4: Unified Monospace K·B·D·T Strip (K & B masked for submitted) */}
                             <td className="px-4 py-3.5">
                               <div className="inline-flex items-center gap-1.5 rounded-md border border-[#efede6] bg-[#faf9f5] px-2 py-1 font-mono text-[11px] font-semibold tabular-nums text-[#1a1c19]">
-                                <span>K:{effectiveK}</span>
+                                <span>K:{isSubmitted ? "–" : effectiveK}</span>
                                 <span className="text-[#cfc9bc]">·</span>
                                 <span
                                   className={
-                                    effectiveB === 5
+                                    !isSubmitted && effectiveB === 5
                                       ? "text-[#9f1d22]"
                                       : undefined
                                   }
                                 >
-                                  B:{effectiveB}
+                                  B:{isSubmitted ? "–" : effectiveB}
                                 </span>
                                 <span className="text-[#cfc9bc]">·</span>
                                 <span>D:{report.score_d}</span>
@@ -615,7 +767,7 @@ export default function DinasPage() {
                               </div>
                               <div className="mt-1 flex items-center gap-1.5 text-[11px] text-[#737873]">
                                 <span className="font-mono font-semibold text-[#535853]">
-                                  {isFinal ? "Final" : "Est."}
+                                  {isFinal ? "Final" : "Menunggu"}
                                 </span>
                                 <span>·</span>
                                 <span className="font-mono tabular-nums">
@@ -624,7 +776,7 @@ export default function DinasPage() {
                               </div>
                             </td>
 
-                            {/* Col 5: Field Signals (Semantic Dots + Clean Text) */}
+                            {/* Col 5: Field Signals */}
                             <td className="px-4 py-3.5">
                               <div className="flex flex-col items-start gap-1 text-[11px]">
                                 <span
@@ -670,7 +822,7 @@ export default function DinasPage() {
                               </div>
                             </td>
 
-                            {/* Col 6: Status (Badge #2 max in row) */}
+                            {/* Col 6: Status */}
                             <td className="px-4 py-3.5">
                               <StatusBadge status={report.status} />
                             </td>
@@ -685,12 +837,12 @@ export default function DinasPage() {
                                 }}
                                 className={cn(
                                   "scope-press min-h-8 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold",
-                                  report.status === "submitted"
+                                  isSubmitted
                                     ? "bg-[#134e4a] text-white hover:bg-[#0e3b38]"
                                     : "border border-[#cfc9bc] bg-white text-[#1a1c19] hover:bg-[#f1efe8]"
                                 )}
                               >
-                                {report.status === "submitted"
+                                {isSubmitted
                                   ? "Tinjau & Verifikasi"
                                   : "Kelola Progres"}
                               </button>
@@ -738,6 +890,17 @@ export default function DinasPage() {
           </div>
 
           <div className="space-y-4 p-5">
+            {isKorwilSession && (
+              <CivicAlert
+                variant="info"
+                icon={<Lock className="h-4 w-4" />}
+                title="Mode Baca Saja untuk Akun Korwil 3T"
+              >
+                Pemutakhiran jumlah siswa terdaftar, koordinat NPSN, dan status
+                wilayah 3T dibatasi khusus bagi Admin Dinas Pendidikan Kabupaten.
+              </CivicAlert>
+            )}
+
             {schoolFeedback && (
               <CivicAlert
                 variant={schoolFeedback.ok ? "success" : "error"}
@@ -751,7 +914,7 @@ export default function DinasPage() {
               </CivicAlert>
             )}
 
-            {editingSchool && (
+            {editingSchool && !isKorwilSession && (
               <form
                 onSubmit={handleSaveSchool}
                 className="space-y-3.5 rounded-xl border border-[#b6d8d2] bg-[#eaf4f2]/45 p-4 text-xs"
@@ -918,8 +1081,9 @@ export default function DinasPage() {
                         <td className="px-3.5 py-3 text-right">
                           <button
                             type="button"
+                            disabled={isKorwilSession}
                             onClick={() => openSchoolEditor(sch)}
-                            className="scope-press rounded-lg border border-[#cfc9bc] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1a1c19] hover:bg-[#f1efe8]"
+                            className="scope-press rounded-lg border border-[#cfc9bc] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1a1c19] hover:bg-[#f1efe8] disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             Ubah Data
                           </button>
