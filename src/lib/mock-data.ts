@@ -6,80 +6,17 @@ import type {
 import { composeAiHazardSummary } from "./ai-analysis";
 import { DEFAULT_PRIORITY_WEIGHTS, recalculateReportScores } from "./scoring";
 
-function svgDataUrl(svgBody: string): string {
-  const full = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 700" width="1000" height="700">${svgBody}</svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(full)}`;
+// Foto dokumentasi lapangan realistis (<= 170 KB, ramah jaringan 3G) di public/demo/
+const PHOTO_SCHOOL_DAMAGED_WIDE = "/demo/school-damaged-wide.jpg";
+const PHOTO_SCHOOL_NORMAL_WIDE = "/demo/school-normal-wide.jpg";
+const PHOTO_ROOF_COLLAPSE_DETAIL = "/demo/roof-collapse-detail.jpg";
+const PHOTO_ELECTRICAL_HAZARD = "/demo/electrical-hazard-detail.jpg";
+const PHOTO_SANITASI_BROKEN = "/demo/sanitation-broken-detail.jpg";
+const PHOTO_COMPLETED_REPAIR = "/demo/sanitation-repaired.jpg";
+
+function getSchoolWidePhoto(roofDamage = false): string {
+  return roofDamage ? PHOTO_SCHOOL_DAMAGED_WIDE : PHOTO_SCHOOL_NORMAL_WIDE;
 }
-
-// Ilustrasi foto SVG ringan untuk demo awal agar DamageOverlayImage langsung akurat secara spasial
-const SVG_WIDE_SCHOOL = (schoolName: string, roofDamage = false) =>
-  svgDataUrl(`
-    <rect width="1000" height="700" fill="#e2e8f0"/>
-    <rect y="500" width="1000" height="200" fill="#cbd5e1"/>
-    <rect x="140" y="250" width="720" height="270" fill="#f8fafc" stroke="#64748b" stroke-width="6"/>
-    <polygon points="100,260 500,110 900,260" fill="${roofDamage ? "#991b1b" : "#b45309"}" stroke="#451a03" stroke-width="6"/>
-    ${
-      roofDamage
-        ? `<path d="M360,185 L440,245 L515,210 L470,155 Z" fill="#1e293b" stroke="#fbbf24" stroke-width="4"/>
-           <line x1="380" y1="190" x2="490" y2="235" stroke="#ef4444" stroke-width="5"/>`
-        : ""
-    }
-    <rect x="210" y="330" width="110" height="90" fill="#bae6fd" stroke="#475569" stroke-width="4"/>
-    <rect x="445" y="340" width="110" height="180" fill="#92400e" stroke="#451a03" stroke-width="4"/>
-    <rect x="680" y="330" width="110" height="90" fill="#bae6fd" stroke="#475569" stroke-width="4"/>
-    <rect x="280" y="270" width="440" height="46" rx="6" fill="#1e3a8a"/>
-    <text x="500" y="300" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="bold" fill="#ffffff">${schoolName}</text>
-  `);
-
-const SVG_ROOF_TRUSS_DAMAGE = svgDataUrl(`
-  <rect width="1000" height="700" fill="#334155"/>
-  <rect x="40" y="40" width="920" height="620" fill="#475569" stroke="#1e293b" stroke-width="8"/>
-  <!-- Plafon dan rangka kayu melendut -->
-  <path d="M80,140 Q500,320 920,160" fill="none" stroke="#92400e" stroke-width="26"/>
-  <path d="M120,240 L480,380 L880,230" fill="none" stroke="#78350f" stroke-width="18"/>
-  <!-- Lubang plafon jebol -->
-  <polygon points="360,210 610,230 650,430 330,400" fill="#0f172a" stroke="#ef4444" stroke-width="5"/>
-  <!-- Bekas rembesan air pada dinding -->
-  <path d="M180,450 C200,520 260,550 240,630 L320,630 C330,540 280,500 260,440 Z" fill="#1e293b" opacity="0.65"/>
-  <text x="70" y="640" font-family="sans-serif" font-size="24" fill="#cbd5e1">Foto Detail: Rangka Atap &amp; Plafon Ruang Kelas</text>
-`);
-
-const SVG_ELECTRICAL_HAZARD = svgDataUrl(`
-  <rect width="1000" height="700" fill="#e2e8f0"/>
-  <rect x="80" y="70" width="840" height="560" fill="#f1f5f9" stroke="#94a3b8" stroke-width="6"/>
-  <!-- Panel MCB terbakar / terbuka -->
-  <rect x="330" y="150" width="320" height="310" rx="8" fill="#cbd5e1" stroke="#334155" stroke-width="8"/>
-  <rect x="370" y="200" width="240" height="190" fill="#1e293b"/>
-  <!-- Kabel terkelupas menjuntai -->
-  <path d="M460,390 C440,480 540,510 510,590" fill="none" stroke="#dc2626" stroke-width="10"/>
-  <path d="M510,390 C560,460 470,520 550,595" fill="none" stroke="#2563eb" stroke-width="10"/>
-  <!-- Noda hangus -->
-  <circle cx="490" cy="270" r="65" fill="#0f172a" opacity="0.75"/>
-  <!-- Genangan air di lantai -->
-  <ellipse cx="520" cy="600" rx="180" ry="38" fill="#38bdf8" opacity="0.7"/>
-  <text x="110" y="120" font-family="sans-serif" font-size="24" fill="#334155">Foto Detail: Panel Listrik &amp; Kabel Terbuka</text>
-`);
-
-const SVG_SANITASI_BROKEN = svgDataUrl(`
-  <rect width="1000" height="700" fill="#f1f5f9"/>
-  <rect x="60" y="60" width="880" height="580" fill="#e2e8f0" stroke="#94a3b8" stroke-width="6"/>
-  <!-- Pipa air bocor -->
-  <rect x="160" y="140" width="40" height="380" fill="#64748b"/>
-  <path d="M200,320 Q280,350 260,520" fill="none" stroke="#0284c7" stroke-width="14"/>
-  <!-- Dinding keramik retak -->
-  <path d="M480,150 L530,270 L495,380 L560,500" fill="none" stroke="#334155" stroke-width="8"/>
-  <ellipse cx="320" cy="560" rx="210" ry="45" fill="#7dd3fc" opacity="0.75"/>
-  <text x="90" y="110" font-family="sans-serif" font-size="24" fill="#334155">Foto Detail: Saluran Air &amp; Toilet Siswa</text>
-`);
-
-const SVG_COMPLETED_REPAIR = svgDataUrl(`
-  <rect width="1000" height="700" fill="#ecfdf5"/>
-  <rect x="80" y="80" width="840" height="540" rx="12" fill="#d1fae5" stroke="#059669" stroke-width="8"/>
-  <rect x="200" y="170" width="600" height="330" fill="#ffffff" stroke="#10b981" stroke-width="6"/>
-  <circle cx="500" cy="335" r="78" fill="#10b981"/>
-  <path d="M460,335 L490,365 L548,300" fill="none" stroke="#ffffff" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="500" y="565" text-anchor="middle" font-family="sans-serif" font-size="26" font-weight="bold" fill="#065f46">Bukti Selesai Perbaikan Lapangan</text>
-`);
 
 /**
  * 7 Profil SD Negeri di Kabupaten Cianjur (menggunakan NPSN nyata dari referensi.data.kemdikbud.go.id;
@@ -207,15 +144,15 @@ const RAW_SEED_REPORTS: Report[] = [
     photos_json: [
       {
         index: 0,
-        url: SVG_WIDE_SCHOOL("SDN WARGASARI", true),
-        size_kb: 168,
+        url: getSchoolWidePhoto(true),
+        size_kb: 164,
         shot_type: "wide_shot",
         original_size_kb: 3420,
       },
       {
         index: 1,
-        url: SVG_ROOF_TRUSS_DAMAGE,
-        size_kb: 154,
+        url: PHOTO_ROOF_COLLAPSE_DETAIL,
+        size_kb: 140,
         shot_type: "damage_detail",
         original_size_kb: 2890,
       },
@@ -252,25 +189,25 @@ const RAW_SEED_REPORTS: Report[] = [
     ai_detections_json: [
       {
         photo_index: 0,
-        label: "Atap fasad bangunan berlubang",
-        box_2d: [215, 355, 360, 520],
-        point_2d: [285, 440],
-        severity_point: 4,
-        hazard_note: "Bagian genteng dan reng terbuka tampak dari tampilan luar.",
+        label: "Atap fasad bangunan jebol & rangka terbuka",
+        box_2d: [270, 405, 515, 690],
+        point_2d: [390, 550],
+        severity_point: 5,
+        hazard_note: "Bagian genteng runtuh dan kuda-kuda kayu tampak terbuka dari tampilan luar.",
       },
       {
         photo_index: 1,
         label: "Plafon jebol & kuda-kuda patah",
-        box_2d: [290, 325, 625, 655],
-        point_2d: [455, 490],
+        box_2d: [15, 95, 360, 785],
+        point_2d: [185, 455],
         severity_point: 5,
         hazard_note: "Lubang terbuka lebar di atas area duduk siswa, ancaman roboh langsung.",
       },
       {
         photo_index: 1,
         label: "Rembesan lembap pada dinding penyangga",
-        box_2d: [620, 175, 905, 330],
-        point_2d: [760, 255],
+        box_2d: [230, 185, 650, 300],
+        point_2d: [430, 245],
         severity_point: 3,
         hazard_note: "Rembesan air hujan melemahkan plesteran dinding penyangga.",
       },
@@ -348,15 +285,15 @@ const RAW_SEED_REPORTS: Report[] = [
     photos_json: [
       {
         index: 0,
-        url: SVG_WIDE_SCHOOL("SDN BUDIASIH (3T)", true),
-        size_kb: 142,
+        url: getSchoolWidePhoto(true),
+        size_kb: 164,
         shot_type: "wide_shot",
         original_size_kb: 2450,
       },
       {
         index: 1,
-        url: SVG_ROOF_TRUSS_DAMAGE,
-        size_kb: 138,
+        url: PHOTO_ROOF_COLLAPSE_DETAIL,
+        size_kb: 140,
         shot_type: "damage_detail",
         original_size_kb: 2100,
       },
@@ -394,8 +331,8 @@ const RAW_SEED_REPORTS: Report[] = [
       {
         photo_index: 1,
         label: "Kerusakan plafon & rangka atap",
-        box_2d: [290, 325, 625, 655],
-        point_2d: [455, 490],
+        box_2d: [15, 95, 360, 785],
+        point_2d: [185, 455],
         severity_point: 5,
         hazard_note: "Area terbuka tepat di atas ruang KBM kelas rendah.",
       },
@@ -454,8 +391,8 @@ const RAW_SEED_REPORTS: Report[] = [
     photos_json: [
       {
         index: 0,
-        url: SVG_WIDE_SCHOOL("SDN IBU DEWI 1", false),
-        size_kb: 161,
+        url: getSchoolWidePhoto(false),
+        size_kb: 168,
         shot_type: "wide_shot",
         original_size_kb: 3100,
       },
@@ -544,22 +481,22 @@ const RAW_SEED_REPORTS: Report[] = [
     photos_json: [
       {
         index: 0,
-        url: SVG_WIDE_SCHOOL("SDN DIPAWANGI", false),
-        size_kb: 155,
+        url: getSchoolWidePhoto(false),
+        size_kb: 168,
         shot_type: "wide_shot",
       },
       {
         index: 1,
-        url: SVG_SANITASI_BROKEN,
-        size_kb: 149,
+        url: PHOTO_SANITASI_BROKEN,
+        size_kb: 146,
         shot_type: "damage_detail",
       },
     ],
     completion_photos_json: [
       {
         index: 0,
-        url: SVG_COMPLETED_REPAIR,
-        size_kb: 121,
+        url: PHOTO_COMPLETED_REPAIR,
+        size_kb: 76,
       },
     ],
     privacy_attested_at: "2026-10-18T02:00:00.000Z",
@@ -594,16 +531,16 @@ const RAW_SEED_REPORTS: Report[] = [
       {
         photo_index: 1,
         label: "Pipa saluran air bocor aktif",
-        box_2d: [200, 150, 740, 290],
-        point_2d: [450, 215],
+        box_2d: [250, 235, 920, 365],
+        point_2d: [340, 285],
         severity_point: 3,
         hazard_note: "Aliran bocor memicu genangan licin di area toilet.",
       },
       {
         photo_index: 1,
         label: "Retak vertikal keramik dinding",
-        box_2d: [210, 470, 720, 580],
-        point_2d: [470, 520],
+        box_2d: [295, 310, 540, 515],
+        point_2d: [415, 410],
         severity_point: 2,
         hazard_note: "Celah keramik berisiko menampung kelembapan.",
       },
@@ -688,14 +625,14 @@ const RAW_SEED_REPORTS: Report[] = [
     photos_json: [
       {
         index: 0,
-        url: SVG_WIDE_SCHOOL("SDN CIDAUN 1 (3T)", false),
-        size_kb: 162,
+        url: getSchoolWidePhoto(false),
+        size_kb: 168,
         shot_type: "wide_shot",
       },
       {
         index: 1,
-        url: SVG_ELECTRICAL_HAZARD,
-        size_kb: 151,
+        url: PHOTO_ELECTRICAL_HAZARD,
+        size_kb: 117,
         shot_type: "damage_detail",
       },
     ],
@@ -732,16 +669,16 @@ const RAW_SEED_REPORTS: Report[] = [
       {
         photo_index: 1,
         label: "Panel MCB bekas terbakar",
-        box_2d: [215, 330, 560, 650],
-        point_2d: [385, 490],
+        box_2d: [85, 235, 505, 710],
+        point_2d: [290, 420],
         severity_point: 5,
         hazard_note: "Indikasi panas berlebih dan korsleting pada box distribusi.",
       },
       {
         photo_index: 1,
         label: "Kabel terbuka dekat genangan air",
-        box_2d: [555, 340, 910, 700],
-        point_2d: [740, 515],
+        box_2d: [460, 370, 895, 640],
+        point_2d: [675, 445],
         severity_point: 5,
         hazard_note: "Risiko tersengat listrik sangat tinggi bagi siswa yang melintas.",
       },
@@ -784,9 +721,9 @@ export const SEED_REPORTS: Report[] = RAW_SEED_REPORTS.map((r) =>
 );
 
 export function createSampleReportSvgDataUrl(
-  title: string,
+  _title: string,
   variant: "wide" | "detail"
 ): string {
-  if (variant === "wide") return SVG_WIDE_SCHOOL(title, true);
-  return SVG_ROOF_TRUSS_DAMAGE;
+  if (variant === "wide") return PHOTO_SCHOOL_DAMAGED_WIDE;
+  return PHOTO_ROOF_COLLAPSE_DETAIL;
 }

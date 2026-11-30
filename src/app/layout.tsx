@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import { RoleSwitcher } from "@/components/RoleSwitcher";
 import { ScopeProvider } from "@/lib/scope-store";
@@ -25,27 +26,36 @@ export default function RootLayout({
           </main>
           <footer className="mt-14 border-t border-[#e2dfd6]/80 bg-[#faf9f5] py-8 text-xs text-[#646964]">
             <div className="mx-auto grid max-w-6xl gap-6 px-4 sm:px-6 md:grid-cols-12">
-              <div className="space-y-1.5 md:col-span-6">
-                <p className="font-semibold text-[#1a1c19]">
-                  SCOPE — School Condition Observation and Prioritization Engine
-                </p>
-                <p className="leading-relaxed text-[#646964]">
-                  Lapisan pelengkap Dapodik tingkat kabupaten/kota (bukan
-                  pengganti Dapodik) untuk pelaporan kerusakan mendadak,
-                  verifikasi berjenjang wilayah 3T, dan transparansi urutan
-                  prioritas perbaikan SD Negeri. Dikembangkan oleh{" "}
-                  <Link
-                    href="/tentang"
-                    className="font-semibold text-[#134e4a] hover:underline"
-                  >
-                    Tim H50C7NOV (STACK 2026 GDG ITB)
-                  </Link>
-                  . Data peta lokasi{" "}
-                  <span className="text-[#535853]">
-                    © OpenStreetMap contributors
-                  </span>
-                  .
-                </p>
+              <div className="flex items-start gap-3.5 md:col-span-6">
+                <Image
+                  src="/scope-logo.png"
+                  alt="Logo SCOPE"
+                  width={56}
+                  height={55}
+                  className="mt-0.5 h-14 w-auto shrink-0 object-contain"
+                />
+                <div className="space-y-1.5">
+                  <p className="font-semibold text-[#1a1c19]">
+                    SCOPE — School Condition Observation and Prioritization Engine
+                  </p>
+                  <p className="leading-relaxed text-[#646964]">
+                    Lapisan pelengkap Dapodik tingkat kabupaten/kota (bukan
+                    pengganti Dapodik) untuk pelaporan kerusakan mendadak,
+                    verifikasi berjenjang wilayah 3T, dan transparansi urutan
+                    prioritas perbaikan SD Negeri. Dikembangkan oleh{" "}
+                    <Link
+                      href="/tentang"
+                      className="font-semibold text-[#134e4a] hover:underline"
+                    >
+                      Tim H50C7NOV (STACK 2026 GDG ITB)
+                    </Link>
+                    . Data peta lokasi{" "}
+                    <span className="text-[#535853]">
+                      © OpenStreetMap contributors
+                    </span>
+                    .
+                  </p>
+                </div>
               </div>
 
               <div className="space-y-2 md:col-span-3">
