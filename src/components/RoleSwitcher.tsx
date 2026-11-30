@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -26,34 +27,14 @@ type NavCategory = "lapor" | "dinas" | "publik";
 
 function ScopeMark() {
   return (
-    <svg
-      viewBox="0 0 28 28"
-      fill="none"
-      aria-hidden="true"
-      className="h-7 w-7 shrink-0"
-    >
-      <rect width="28" height="28" rx="6" fill="#134e4a" />
-      <path
-        d="M5.5 13.2L14 7.2L22.5 13.2"
-        stroke="#f6f5f0"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M8.5 13.5V20.5H19.5V13.5"
-        stroke="#f6f5f0"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M14 14.5V20.5"
-        stroke="#88c7bc"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-      />
-    </svg>
+    <Image
+      src="/scope-mark.png"
+      alt="Logo SCOPE"
+      width={36}
+      height={36}
+      priority
+      className="h-8 w-8 shrink-0 object-contain sm:h-9 sm:w-9"
+    />
   );
 }
 

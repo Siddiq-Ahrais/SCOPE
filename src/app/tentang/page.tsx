@@ -20,21 +20,21 @@ export const metadata: Metadata = {
 const TEAM_MEMBERS = [
   {
     name: "Ahmad Raisul Siddiq",
-    role: "Project Manager",
+    role: "Project Manager & Lead Full-Stack Architect",
     focus:
-      "Perumusan visi produk, tata kelola prioritas K·B·D·T, koordinasi lintas peran, serta penyelarasan kebutuhan lapangan SD Negeri.",
+      "Perumusan PRD dan tata kelola prioritas K·B·D·T, perancangan arsitektur full-stack (REST API, skema & RLS Supabase, mesin skoring, Dual-Gate AI & anti-gaming guardrails), pembangunan seluruh antarmuka serta design system SCOPE, penguatan keamanan RBAC, dan penulisan suite pengujian otomatis.",
   },
   {
     name: "Theodore Christiano Devinto Murti",
-    role: "Tim Pengembang H50C7NOV",
+    role: "AI Integration & Backend Reliability Engineer",
     focus:
-      "Riset kebijakan ketimpangan sarpras SD & wilayah 3T, pemetaan indikator Permen PUPR No. 22/PRT/M/2018, dan penguatan arsitektur SCOPE.",
+      "Integrasi pipeline triase AI (Gemini) ke dalam alur pelaporan, diagnosis konektivitas Supabase dan kebijakan unggah foto, serta peningkatan keandalan analisis melalui fallback manual dan pengaturan timeout provider.",
   },
   {
     name: "M. Dio Agustian",
-    role: "Tim Pengembang H50C7NOV",
+    role: "UI/UX Designer & Proposal Research Analyst",
     focus:
-      "Pengembangan antarmuka, integrasi pipeline verifikasi & AI, serta pengujian keandalan alur pelaporan dan papan transparansi.",
+      "Riset dan verifikasi data proposal, validasi kualitas desain antarmuka, analisis alur user experience (UX) SCOPE, serta perancangan logo resmi SCOPE.",
   },
 ];
 
