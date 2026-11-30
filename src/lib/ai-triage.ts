@@ -16,9 +16,8 @@ import {
 } from "@/lib/validators";
 
 export const AI_LOW_CONFIDENCE_THRESHOLD = 0.7;
-const DEFAULT_PRIMARY_MODEL = "gemini-2.5-flash";
-const DEFAULT_FALLBACK_MODEL = "gemini-2.0-flash";
-const DEFAULT_GROQ_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct";
+const DEFAULT_PRIMARY_MODEL = "gemini-3.5-flash";
+const DEFAULT_FALLBACK_MODEL = "gemini-3.5-flash-lite";
 const DEFAULT_PROVIDER_TIMEOUT_MS = 12_000;
 
 export const DEFAULT_REJECTION_REASONS = Object.freeze({
@@ -335,9 +334,6 @@ function buildTriagePrompt(input: MultiPhotoTriageInput): string {
   ].join("\n");
 }
 
-const GROQ_TRIAGE_FIELD_HINT =
-  'Pastikan output JSON memuat seluruh field wajib: contains_identifiable_person (bool), contains_human_subject_only (bool), flagged_photo_indices (int[]), privacy_rejection_reason (string), is_valid_school_facility_damage (bool), matches_reported_category (bool), invalid_photo_indices (int[]), rejection_reason (string|null), severity_label ("Ringan"|"Sedang"|"Berat"), recommended_k (1|3|5), recommended_b (1..5), confidence_score (0..1), hazard_summary (4-6 kalimat), analysis_detail {visual_observation, k_rationale, safety_risk_b, interim_mitigation, visual_limitations}, damage_detections (boleh array kosong []), inspection_checklist (3-5 string).';
-
 function defaultManualChecklist(category: DamageCategory): string[] {
   switch (category) {
     case "atap":
@@ -554,64 +550,6 @@ async function callGeminiJson(
   return extractJsonObject(text);
 }
 
-async function callGroqJson(
-  apiKey: string,
-  model: string,
-  prompt: string,
-  photos: ProviderPhoto[],
-  timeoutMs: number
-): Promise<unknown> {
-  const content: Array<
-    | { type: "text"; text: string }
-    | { type: "image_url"; image_url: { url: string } }
-  > = [{ type: "text", text: prompt }];
-
-  for (const photo of photos) {
-    content.push({ type: "text", text: photo.label });
-    content.push({
-      type: "image_url",
-      image_url: { url: `data:${photo.mime_type};base64,${photo.base64}` },
-    });
-  }
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-  try {
-    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.1,
-        response_format: { type: "json_object" },
-        messages: [{ role: "user", content }],
-      }),
-      signal: controller.signal,
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`Groq HTTP ${response.status}: ${errorText.slice(0, 200)}`);
-    }
-
-    const json = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-    const rawContent = json.choices?.[0]?.message?.content;
-    if (!rawContent) {
-      throw new Error("Respons kosong dari Groq API");
-    }
-
-    return extractJsonObject(rawContent);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 function toTriageProviderPhotos(input: MultiPhotoTriageInput): ProviderPhoto[] {
   return input.photos.map((photo) => ({
     index: photo.index,
@@ -637,21 +575,6 @@ async function invokeGeminiModel(
   );
 }
 
-async function invokeGroqFallback(
-  apiKey: string,
-  model: string,
-  input: MultiPhotoTriageInput,
-  timeoutMs: number
-): Promise<unknown> {
-  return callGroqJson(
-    apiKey,
-    model,
-    `${buildTriagePrompt(input)}\n\n${GROQ_TRIAGE_FIELD_HINT}`,
-    toTriageProviderPhotos(input),
-    timeoutMs
-  );
-}
-
 type ProviderInvoker<TInput> = (
   apiKey: string,
   model: string,
@@ -662,14 +585,11 @@ type ProviderInvoker<TInput> = (
 export interface AiTriageRouterOptions {
   timeoutMs?: number;
   geminiInvoker?: ProviderInvoker<MultiPhotoTriageInput>;
-  groqInvoker?: ProviderInvoker<MultiPhotoTriageInput>;
 }
 
 interface ProviderChainConfig {
   geminiApiKey: string | undefined;
   geminiModels: string[];
-  groqApiKey: string | undefined;
-  groqModel: string;
 }
 
 function resolveProviderChain(): ProviderChainConfig {
@@ -679,21 +599,18 @@ function resolveProviderChain(): ProviderChainConfig {
     geminiApiKey: process.env.GEMINI_API_KEY?.trim() || undefined,
     geminiModels:
       primaryModel === fallbackModel ? [primaryModel] : [primaryModel, fallbackModel],
-    groqApiKey: process.env.GROQ_API_KEY?.trim() || undefined,
-    groqModel: process.env.GROQ_VISION_MODEL?.trim() || DEFAULT_GROQ_MODEL,
   };
 }
 
 /**
- * Runs Gemini primary -> Gemini fallback -> Groq (optional); returns the first
- * successfully normalized result, or null with collected errors.
+ * Runs Gemini primary (gemini-3.5-flash) -> Gemini fallback (gemini-3.5-flash-lite);
+ * returns the first successfully normalized result, or null with collected errors.
  */
 async function runProviderChain<TInput, TResult>(
   input: TInput,
   chain: ProviderChainConfig,
   timeoutMs: number,
   callGemini: ProviderInvoker<TInput>,
-  callGroq: ProviderInvoker<TInput>,
   normalize: (raw: unknown, modelUsed: string) => TResult
 ): Promise<{ result: TResult | null; errors: string[] }> {
   const errors: string[] = [];
@@ -712,27 +629,21 @@ async function runProviderChain<TInput, TResult>(
     errors.push("[gemini] GEMINI_API_KEY tidak dikonfigurasi.");
   }
 
-  if (chain.groqApiKey) {
-    try {
-      const raw = await callGroq(chain.groqApiKey, chain.groqModel, input, timeoutMs);
-      return { result: normalize(raw, `groq:${chain.groqModel}`), errors };
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      errors.push(`[groq:${chain.groqModel}] ${message}`);
-    }
-  }
-
   return { result: null, errors };
 }
 
 /**
  * Multi-photo (1-5 shots in 1 call) AI Triage Router (PRD v2.0 FR-03) with Dual-Gate screening:
- * 1. Primary: GEMINI_PRIMARY_MODEL (default: gemini-2.5-flash)
- * 2. Fallback #1: GEMINI_FALLBACK_MODEL (default: gemini-2.0-flash)
- * 3. Fallback #2 (optional): GROQ_VISION_MODEL (default: meta-llama/llama-4-scout-17b-16e-instruct)
- * 4. Fallback #3 (Zero-Failure Mode): fallback_manual so reporting never breaks — photos are
+ * 1. Primary: GEMINI_PRIMARY_MODEL (default: gemini-3.5-flash)
+ * 2. Fallback #1: GEMINI_FALLBACK_MODEL (default: gemini-3.5-flash-lite)
+ * 3. Fallback #2 (Zero-Failure Mode): fallback_manual so reporting never breaks — photos are
  *    UNSCREENED and must stay hidden from public views until an officer verifies the report.
  */
+function resolveProviderTimeoutMs(): number {
+  const parsed = Number(process.env.AI_PROVIDER_TIMEOUT_MS);
+  return Number.isFinite(parsed) && parsed >= 1_000 ? parsed : DEFAULT_PROVIDER_TIMEOUT_MS;
+}
+
 export async function runMultiPhotoAiTriage(
   input: MultiPhotoTriageInput,
   options?: AiTriageRouterOptions
@@ -740,9 +651,8 @@ export async function runMultiPhotoAiTriage(
   const { result, errors } = await runProviderChain(
     input,
     resolveProviderChain(),
-    options?.timeoutMs ?? DEFAULT_PROVIDER_TIMEOUT_MS,
+    options?.timeoutMs ?? resolveProviderTimeoutMs(),
     options?.geminiInvoker ?? invokeGeminiModel,
-    options?.groqInvoker ?? invokeGroqFallback,
     (raw, modelUsed) => normalizeAiTriagePayload(raw, input.photos.length, modelUsed)
   );
 
@@ -931,7 +841,6 @@ export function normalizeCompletionPhotoCheckPayload(
 export interface CompletionCheckRouterOptions {
   timeoutMs?: number;
   geminiInvoker?: ProviderInvoker<CompletionPhotoCheckInput>;
-  groqInvoker?: ProviderInvoker<CompletionPhotoCheckInput>;
 }
 
 /**
@@ -946,7 +855,7 @@ export async function runCompletionPhotoAiCheck(
   const { result, errors } = await runProviderChain(
     input,
     resolveProviderChain(),
-    options?.timeoutMs ?? DEFAULT_PROVIDER_TIMEOUT_MS,
+    options?.timeoutMs ?? resolveProviderTimeoutMs(),
     options?.geminiInvoker ??
       ((apiKey, model, payload, timeoutMs) =>
         callGeminiJson(
@@ -955,15 +864,6 @@ export async function runCompletionPhotoAiCheck(
           buildCompletionPrompt(payload),
           toCompletionProviderPhotos(payload),
           GEMINI_COMPLETION_SCHEMA,
-          timeoutMs
-        )),
-    options?.groqInvoker ??
-      ((apiKey, model, payload, timeoutMs) =>
-        callGroqJson(
-          apiKey,
-          model,
-          `${buildCompletionPrompt(payload)}\nField wajib: contains_identifiable_person, contains_human_subject_only, is_valid_school_facility_repair, matches_reported_category, flagged_photo_indices, rejection_reason, completion_summary.`,
-          toCompletionProviderPhotos(payload),
           timeoutMs
         )),
     (raw, modelUsed) =>

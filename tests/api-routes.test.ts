@@ -185,7 +185,7 @@ describe("SCOPE API Route Handlers (PRD v2.0 — No Auth/Security Yet)", () => {
 
     mockRunMultiPhotoAiTriage.mockResolvedValueOnce({
       outcome: "rejected_privacy",
-      ai_model_used: "gemini-3.8-flash",
+      ai_model_used: "gemini-3.5-flash",
       flagged_photo_indices: [0],
       privacy_rejection_reason: "Terdeteksi wajah siswa belum disensor pada Foto #1.",
     });
@@ -223,7 +223,7 @@ describe("SCOPE API Route Handlers (PRD v2.0 — No Auth/Security Yet)", () => {
       needs_field_verification: false,
       verification_tier: null,
       ai_status: "completed",
-      ai_model_used: "gemini-3.8-flash",
+      ai_model_used: "gemini-3.5-flash",
       ai_severity: "Berat",
       ai_recommended_k: 5,
       ai_recommended_b: 5,
@@ -335,7 +335,7 @@ describe("SCOPE API Route Handlers (PRD v2.0 — No Auth/Security Yet)", () => {
       needs_field_verification: false,
       verification_tier: "korwil_3t",
       ai_status: "completed",
-      ai_model_used: "gemini-3.8-flash",
+      ai_model_used: "gemini-3.5-flash",
       ai_severity: "Berat",
       ai_recommended_k: 5,
       ai_recommended_b: 5,
@@ -413,7 +413,7 @@ describe("SCOPE API Route Handlers (PRD v2.0 — No Auth/Security Yet)", () => {
         needs_field_verification: false,
         verification_tier: "korwil_3t",
         ai_status: "completed",
-        ai_model_used: "gemini-3.8-flash",
+        ai_model_used: "gemini-3.5-flash",
         ai_severity: "Berat",
         ai_recommended_k: 5,
         ai_recommended_b: 5,
@@ -456,7 +456,7 @@ describe("SCOPE API Route Handlers (PRD v2.0 — No Auth/Security Yet)", () => {
         needs_field_verification: false,
         verification_tier: null,
         ai_status: "completed",
-        ai_model_used: "gemini-3.8-flash",
+        ai_model_used: "gemini-3.5-flash",
         ai_severity: "Berat",
         ai_recommended_k: 5,
         ai_recommended_b: 5,
@@ -528,7 +528,7 @@ describe("SCOPE API Route Handlers (PRD v2.0 — No Auth/Security Yet)", () => {
         needs_field_verification: false,
         verification_tier: "dinas_kabupaten",
         ai_status: "completed",
-        ai_model_used: "gemini-3.8-flash",
+        ai_model_used: "gemini-3.5-flash",
         ai_severity: "Berat",
         ai_recommended_k: 5,
         ai_recommended_b: 5,
@@ -573,7 +573,7 @@ describe("SCOPE API Route Handlers (PRD v2.0 — No Auth/Security Yet)", () => {
         needs_field_verification: true,
         verification_tier: "korwil_3t",
         ai_status: "completed",
-        ai_model_used: "gemini-3.8-flash",
+        ai_model_used: "gemini-3.5-flash",
         ai_severity: "Sedang",
         ai_recommended_k: 3,
         ai_recommended_b: 5,
@@ -656,7 +656,7 @@ describe("SCOPE API Route Handlers (PRD v2.0 — No Auth/Security Yet)", () => {
 
     mockRunMultiPhotoAiTriage.mockResolvedValueOnce({
       outcome: "rejected_irrelevant",
-      ai_model_used: "gemini-2.5-flash",
+      ai_model_used: "gemini-3.5-flash",
       flagged_photo_indices: [1],
       rejection_reason: "Foto #2 bukan kerusakan fasilitas sekolah (tangkapan layar acak).",
       rejection_code: "IRRELEVANT_PHOTO",
@@ -737,7 +737,7 @@ describe("SCOPE API Route Handlers (PRD v2.0 — No Auth/Security Yet)", () => {
 
     mockRunMultiPhotoAiTriage.mockResolvedValueOnce({
       outcome: "rejected_privacy",
-      ai_model_used: "gemini-2.5-flash",
+      ai_model_used: "gemini-3.5-flash",
       flagged_photo_indices: [0],
       privacy_rejection_reason: "Foto #1 berupa selfie manusia tanpa objek kerusakan sekolah.",
       rejection_reason: "Foto #1 berupa selfie manusia tanpa objek kerusakan sekolah.",
@@ -897,7 +897,7 @@ describe("SCOPE API Route Handlers (PRD v2.0 — No Auth/Security Yet)", () => {
       needs_field_verification: false,
       verification_tier: "korwil_3t",
       ai_status: "completed",
-      ai_model_used: "gemini-2.5-flash",
+      ai_model_used: "gemini-3.5-flash",
       ai_severity: "Berat",
       ai_recommended_k: 5,
       ai_recommended_b: 5,
@@ -948,7 +948,7 @@ describe("SCOPE API Route Handlers (PRD v2.0 — No Auth/Security Yet)", () => {
     });
     mockRunCompletionPhotoAiCheck.mockResolvedValueOnce({
       outcome: "rejected_privacy",
-      ai_model_used: "gemini-2.5-flash",
+      ai_model_used: "gemini-3.5-flash",
       flagged_photo_indices: [0],
       rejection_reason: "Foto pasca-perbaikan menampilkan potret selfie manusia.",
       rejection_code: "PRIVACY_HUMAN_SUBJECT",
@@ -982,7 +982,7 @@ describe("SCOPE API Route Handlers (PRD v2.0 — No Auth/Security Yet)", () => {
     };
     mockRunCompletionPhotoAiCheck.mockResolvedValueOnce({
       outcome: "approved",
-      ai_model_used: "gemini-2.5-flash",
+      ai_model_used: "gemini-3.5-flash",
       completion_summary: "Atap dan plafon sudah diganti rapi.",
       matches_reported_category: true,
     });
@@ -1063,7 +1063,7 @@ describe("SCOPE API Route Handlers (PRD v2.0 — No Auth/Security Yet)", () => {
       needs_field_verification: false,
       verification_tier: null,
       ai_status: "completed",
-      ai_model_used: "gemini-2.5-flash",
+      ai_model_used: "gemini-3.5-flash",
       ai_severity: "Berat",
       ai_recommended_k: 5,
       ai_recommended_b: 5,

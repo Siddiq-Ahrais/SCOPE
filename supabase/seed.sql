@@ -104,7 +104,7 @@ VALUES
     NOW() - INTERVAL '10 days',
     -6.800200, 107.240800, 71, TRUE, FALSE,
     'dinas_kabupaten',
-    'completed', 'gemini-2.5-flash', 'Berat', 5, 5, 0.920,
+    'completed', 'gemini-3.5-flash', 'Berat', 5, 5, 0.920,
     '[Observasi Visual] Pada Foto #1 tampak profil atap blok ruang kelas 4-6 mengalami penurunan garis bubungan, sedangkan Foto #2 dan #3 memperlihatkan balok kuda-kuda kayu melendut ekstrem disertai runtuhan plafon terbuka di atas area belajar siswa.
 [Rasionalisasi K (Permen PUPR 22/2018)] Kerusakan mencakup komponen struktural utama penopang atap dan penutup plafon secara masif (>45%), sehingga masuk kategori indikasi Kerusakan Berat (K = 5) merujuk Permen PUPR No. 22/PRT/M/2018.
 [Risiko Keselamatan (B)] Deformasi struktur kayu yang menahan beban genteng di atas ruang kelas aktif menciptakan potensi keruntuhan mendadak yang mengancam keselamatan 120 siswa (indikasi kritis B = 5).
@@ -151,7 +151,7 @@ VALUES
     NOW() - INTERVAL '6 days',
     -7.456500, 107.352200, 1277, FALSE, TRUE,
     'korwil_3t',
-    'completed', 'gemini-2.5-flash', 'Berat', 5, 5, 0.880,
+    'completed', 'gemini-3.5-flash', 'Berat', 5, 5, 0.880,
     '[Observasi Visual] Foto #1 memperlihatkan fasad bangunan SDN Panyindangan di wilayah 3T Cidaun, sedangkan Foto #2 menunjukkan kotak panel MCB tanpa penutup pelindung dengan konduktor kabel terkelupas menempel pada dinding selasar yang lembap terkena tampias hujan.
 [Rasionalisasi K (Permen PUPR 22/2018)] Kerusakan sistem distribusi listrik utama beserta hilangnya isolasi pengaman melumpuhkan kelayakan utilitas bangunan secara menyeluruh, sesuai kategori Kerusakan Berat (K = 5) merujuk Permen PUPR No. 22/PRT/M/2018.
 [Risiko Keselamatan (B)] Paparan langsung kabel bertegangan pada dinding basah di jalur lalu-lalang 28 siswa menciptakan bahaya sengatan listrik fatal dan potensi kebakaran korsleting (indikasi darurat B = 5).
@@ -197,7 +197,7 @@ VALUES
     NOW() - INTERVAL '25 days',
     -7.467100, 107.239900, 31, TRUE, FALSE,
     'korwil_3t',
-    'completed', 'gemini-2.5-flash', 'Berat', 5, 4, 0.810,
+    'completed', 'gemini-3.5-flash', 'Berat', 5, 4, 0.810,
     '[Observasi Visual] Foto #1 menunjukkan deretan ruang kelas SDN Datarnagara di wilayah 3T Cidaun, dan Foto #2 menampilkan lembaran atap seng yang mengalami korosi menyeluruh dengan beberapa lubang tembus besar di atas ruang kelas 1 dan 2.
 [Rasionalisasi K (Permen PUPR 22/2018)] Kerusakan penutup atap melampaui sebagian besar bidang pelindung ruangan dan berpotensi melemahkan kaso kayu di bawahnya, sehingga AI memberi indikasi awal Berat (K = 5) merujuk Permen PUPR No. 22/PRT/M/2018.
 [Risiko Keselamatan (B)] Lembaran seng berkarat tajam berisiko terlepas tertiup angin kencang serta air hujan menggenangi lantai kelas yang dapat menyebabkan siswa kelas rendah terpeleset (indikasi B = 4).
@@ -241,7 +241,7 @@ VALUES
     NOW() - INTERVAL '18 days',
     -6.828100, 107.135500, 31, TRUE, FALSE,
     'dinas_kabupaten',
-    'completed', 'gemini-2.0-flash', 'Sedang', 3, 2, 0.760,
+    'completed', 'gemini-3.5-flash-lite', 'Sedang', 3, 2, 0.760,
     '[Observasi Visual] Foto #1 memperlihatkan kompleks bangunan SDN Ibu Dewi 6 dalam kondisi fisik terawat, sedangkan Foto #2 menunjukkan rembesan tetesan air di sambungan keran pada dua bilik toilet timur disertai pengelupasan cat pintu bagian bawah.
 [Rasionalisasi K (Permen PUPR 22/2018)] AI mengindikasikan kerusakan non-struktural tingkat awal hingga menengah akibat genangan di sekitar sambungan pipa, namun tanpa retak struktural sehingga petugas berwenang menurunkan ke Ringan (K = 1) sesuai Permen PUPR No. 22/PRT/M/2018.
 [Risiko Keselamatan (B)] Risiko terbatas pada permukaan lantai agak basah dan gangguan kenyamanan ringan tanpa potensi cedera serius maupun kegagalan fungsi sanitasi utama (indikasi B = 2).
@@ -287,7 +287,7 @@ VALUES
     NOW() - INTERVAL '60 days',
     -6.778300, 107.197600, 40, TRUE, FALSE,
     'dinas_kabupaten',
-    'completed', 'gemini-2.5-flash', 'Sedang', 3, 3, 0.890,
+    'completed', 'gemini-3.5-flash', 'Sedang', 3, 3, 0.890,
     '[Observasi Visual] Foto #1 menunjukkan area blok sanitasi SDN Sawah Gede secara utuh, sementara Foto #2 memperlihatkan kloset retak dan genangan limbah cair akibat saluran pembuangan tiga bilik WC tersumbat total.
 [Rasionalisasi K (Permen PUPR 22/2018)] Kerusakan utilitas sanitasi bersama dan perlengkapan saniter melumpuhkan fungsi tiga bilik utama namun struktur bangunan dinding dan atap tetap aman, sesuai Kerusakan Sedang (K = 3, >30-45%) merujuk Permen PUPR No. 22/PRT/M/2018.
 [Risiko Keselamatan (B)] Limbah menggenang menimbulkan risiko gangguan kesehatan lingkungan, bau menyengat di sekitar kelas, serta bahaya terpeleset bagi 95 siswa pengguna (indikasi B = 3).
@@ -331,7 +331,7 @@ VALUES
     NOW() - INTERVAL '12 hours',
     -6.741100, 107.044600, 31, TRUE, FALSE,
     NULL,
-    'completed', 'gemini-2.5-flash', 'Sedang', 3, 5, 0.620,
+    'completed', 'gemini-3.5-flash', 'Sedang', 3, 5, 0.620,
     '[Observasi Visual] Foto #1 menunjukkan ruang kelas SDN Kubang dari sisi luar, sedangkan Foto #2 menampilkan jejak noda hangus di sekitar stop kontak pada dinding bercak lembap ruang kelas 3 dan 4.
 [Rasionalisasi K (Permen PUPR 22/2018)] Kerusakan terlokalisasi pada titik instalasi stop kontak dan jalur sakelar dua ruang kelas sehingga diindikasikan Kerusakan Sedang (K = 3) pada komponen utilitas listrik merujuk Permen PUPR No. 22/PRT/M/2018.
 [Risiko Keselamatan (B)] Adanya bekas hangus disertai riwayat percikan api di dinding lembap menimbulkan ancaman sengatan listrik dan kebakaran mendadak bagi 64 siswa (dugaan kritis B = 5, menunggu verifikasi lapangan).

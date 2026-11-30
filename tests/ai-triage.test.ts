@@ -59,7 +59,7 @@ describe("SCOPE Multi-Photo AI Triage Router (PRD v2.0 FR-03)", () => {
   });
 
   it("normalizes detections, fixes reversed box coordinates, and filters out-of-range photo_index", () => {
-    const result = normalizeAiTriagePayload(sampleValidRaw, 2, "gemini-3.8-flash");
+    const result = normalizeAiTriagePayload(sampleValidRaw, 2, "gemini-3.5-flash");
     expect(result.outcome).toBe("completed");
     if (result.outcome === "completed") {
       expect(result.ai_needs_manual_review).toBe(false);
@@ -72,7 +72,7 @@ describe("SCOPE Multi-Photo AI Triage Router (PRD v2.0 FR-03)", () => {
     const lowConf = normalizeAiTriagePayload(
       { ...sampleValidRaw, confidence_score: 0.65 },
       2,
-      "gemini-3.8-flash"
+      "gemini-3.5-flash"
     );
     expect(lowConf.outcome).toBe("completed");
     if (lowConf.outcome === "completed") {
@@ -82,7 +82,7 @@ describe("SCOPE Multi-Photo AI Triage Router (PRD v2.0 FR-03)", () => {
 
   it("returns rejected_privacy immediately when unblurred face is detected (Layer 2)", async () => {
     process.env.GEMINI_API_KEY = "test-gemini-key";
-    process.env.GEMINI_PRIMARY_MODEL = "gemini-3.8-flash";
+    process.env.GEMINI_PRIMARY_MODEL = "gemini-3.5-flash";
     process.env.GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite";
 
     const geminiInvoker = vi.fn().mockResolvedValueOnce({
@@ -101,11 +101,10 @@ describe("SCOPE Multi-Photo AI Triage Router (PRD v2.0 FR-03)", () => {
     }
   });
 
-  it("falls back automatically from primary Gemini -> fallback Gemini -> Groq -> fallback_manual", async () => {
+  it("falls back automatically from primary Gemini (3.5-flash) -> fallback Gemini (3.5-flash-lite) -> fallback_manual", async () => {
     process.env.GEMINI_API_KEY = "test-gemini-key";
-    process.env.GEMINI_PRIMARY_MODEL = "gemini-3.8-flash";
+    process.env.GEMINI_PRIMARY_MODEL = "gemini-3.5-flash";
     process.env.GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite";
-    process.env.GROQ_API_KEY = "test-groq-key";
 
     // Case 1: Primary fails, Fallback #1 succeeds
     const geminiInvoker1 = vi
@@ -119,36 +118,23 @@ describe("SCOPE Multi-Photo AI Triage Router (PRD v2.0 FR-03)", () => {
     expect(out1.outcome).toBe("completed");
     expect(out1.ai_model_used).toBe("gemini-3.5-flash-lite");
 
-    // Case 2: Both Gemini fail, Groq Fallback #2 succeeds
+    // Case 2: Both Gemini models fail => Zero-Failure fallback_manual
     const geminiInvoker2 = vi.fn().mockRejectedValue(new Error("Gemini unavailable"));
-    const groqInvoker2 = vi.fn().mockResolvedValueOnce(sampleValidRaw);
-
     const out2 = await runMultiPhotoAiTriage(sampleInput, {
       geminiInvoker: geminiInvoker2,
-      groqInvoker: groqInvoker2,
     });
-    expect(out2.outcome).toBe("completed");
-    expect(out2.ai_model_used).toContain("groq:");
-
-    // Case 3: All providers fail => Zero-Failure fallback_manual
-    const groqInvoker3 = vi.fn().mockRejectedValueOnce(new Error("Groq down"));
-    const out3 = await runMultiPhotoAiTriage(sampleInput, {
-      geminiInvoker: geminiInvoker2,
-      groqInvoker: groqInvoker3,
-    });
-    expect(out3.outcome).toBe("fallback_manual");
-    if (out3.outcome === "fallback_manual") {
-      expect(out3.ai_needs_manual_review).toBe(true);
-      expect(out3.ai_checklist_json.length).toBeGreaterThanOrEqual(2);
-      expect(out3.fallback_errors.length).toBeGreaterThanOrEqual(3);
+    expect(out2.outcome).toBe("fallback_manual");
+    if (out2.outcome === "fallback_manual") {
+      expect(out2.ai_needs_manual_review).toBe(true);
+      expect(out2.ai_checklist_json.length).toBeGreaterThanOrEqual(2);
+      expect(out2.fallback_errors.length).toBeGreaterThanOrEqual(2);
     }
   });
 
-  it("uses updated Gemini defaults (gemini-2.5-flash -> gemini-2.0-flash) when env vars are unset", async () => {
+  it("uses Gemini 3.5 defaults (gemini-3.5-flash -> gemini-3.5-flash-lite) when env vars are unset", async () => {
     process.env.GEMINI_API_KEY = "test-gemini-key";
     delete process.env.GEMINI_PRIMARY_MODEL;
     delete process.env.GEMINI_FALLBACK_MODEL;
-    delete process.env.GROQ_API_KEY;
 
     const modelsCalled: string[] = [];
     const geminiInvoker = vi.fn(async (_key: string, model: string) => {
@@ -158,9 +144,9 @@ describe("SCOPE Multi-Photo AI Triage Router (PRD v2.0 FR-03)", () => {
     });
 
     const out = await runMultiPhotoAiTriage(sampleInput, { geminiInvoker });
-    expect(modelsCalled).toEqual(["gemini-2.5-flash", "gemini-2.0-flash"]);
+    expect(modelsCalled).toEqual(["gemini-3.5-flash", "gemini-3.5-flash-lite"]);
     expect(out.outcome).toBe("completed");
-    expect(out.ai_model_used).toBe("gemini-2.0-flash");
+    expect(out.ai_model_used).toBe("gemini-3.5-flash-lite");
   });
 
   it("enforces Dual-Gate rejection for human portrait/selfie (Gate A) and non-facility photos (Gate B)", () => {
@@ -173,7 +159,7 @@ describe("SCOPE Multi-Photo AI Triage Router (PRD v2.0 FR-03)", () => {
         rejection_reason: "Foto #1 berupa potret manusia bermasker, bukan kerusakan atap.",
       },
       2,
-      "gemini-2.5-flash"
+      "gemini-3.5-flash"
     );
     expect(humanSubject.outcome).toBe("rejected_privacy");
     if (humanSubject.outcome === "rejected_privacy") {
@@ -193,7 +179,7 @@ describe("SCOPE Multi-Photo AI Triage Router (PRD v2.0 FR-03)", () => {
         rejection_reason: "Foto #2 menampilkan halaman kosong/objek acak tanpa kerusakan fasilitas.",
       },
       2,
-      "gemini-2.5-flash"
+      "gemini-3.5-flash"
     );
     expect(irrelevant.outcome).toBe("rejected_irrelevant");
     if (irrelevant.outcome === "rejected_irrelevant") {
@@ -221,7 +207,7 @@ describe("SCOPE Multi-Photo AI Triage Router (PRD v2.0 FR-03)", () => {
       ],
     };
 
-    const result = normalizeAiTriagePayload(detailedRaw, 2, "gemini-2.5-flash");
+    const result = normalizeAiTriagePayload(detailedRaw, 2, "gemini-3.5-flash");
     expect(result.outcome).toBe("completed");
     if (result.outcome === "completed") {
       expect(result.ai_checklist_json).toHaveLength(4);
@@ -238,7 +224,6 @@ describe("SCOPE Multi-Photo AI Triage Router (PRD v2.0 FR-03)", () => {
 
   it("screens completion photos via runCompletionPhotoAiCheck (approved, privacy, irrelevant, unavailable)", async () => {
     process.env.GEMINI_API_KEY = "test-gemini-key";
-    delete process.env.GROQ_API_KEY;
 
     const approved = normalizeCompletionPhotoCheckPayload(
       {
@@ -251,7 +236,7 @@ describe("SCOPE Multi-Photo AI Triage Router (PRD v2.0 FR-03)", () => {
         completion_summary: "Atap dan plafon ruang kelas tampak sudah diganti rapi.",
       },
       1,
-      "gemini-2.5-flash"
+      "gemini-3.5-flash"
     );
     expect(approved.outcome).toBe("approved");
 
@@ -264,7 +249,7 @@ describe("SCOPE Multi-Photo AI Triage Router (PRD v2.0 FR-03)", () => {
         rejection_reason: "Foto pasca-perbaikan berupa foto selfie.",
       },
       1,
-      "gemini-2.5-flash"
+      "gemini-3.5-flash"
     );
     expect(privacy.outcome).toBe("rejected_privacy");
 
@@ -277,7 +262,7 @@ describe("SCOPE Multi-Photo AI Triage Router (PRD v2.0 FR-03)", () => {
         rejection_reason: "Foto tidak memperlihatkan bangunan sekolah hasil perbaikan.",
       },
       1,
-      "gemini-2.5-flash"
+      "gemini-3.5-flash"
     );
     expect(irrelevant.outcome).toBe("rejected_irrelevant");
 

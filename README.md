@@ -93,7 +93,7 @@ Pencocokan jarak koordinat pelapor terhadap koordinat NPSN sekolah (`src/lib/geo
 - **Validasi & Keamanan:** Zod (`src/lib/validators.ts`), Next.js Middleware (`src/middleware.ts` untuk CORS origin guard, security headers, dan batas body `2,5 MB`), serta `src/lib/security.ts` (RBAC `X-Scope-Role`, opsional `SCOPE_ADMIN_TOKEN`, *sliding-window rate limiting* per IP, inspeksi *magic bytes*, dan deteksi kebocoran env publik).
 - **Basis Data & Penyimpanan:** Supabase PostgreSQL + Supabase Storage dengan Row Level Security (`001_init_schema.sql` dan `002_security_rls.sql`: baca publik *read-only* untuk transparansi, seluruh operasi tulis terkunci eksklusif melalui `service_role` di API server).
 - **Pipeline AI & Ketahanan Demo:**
-  - `@google/genai` mengirim 1–5 foto dalam 1 panggilan terstruktur (`GEMINI_PRIMARY_MODEL` → `GEMINI_FALLBACK_MODEL`) dengan dukungan fallback lintas penyedia opsional ke **Groq Vision** (`meta-llama/llama-4-scout-17b-16e-instruct`).
+  - `@google/genai` mengirim 1–5 foto dalam 1 panggilan terstruktur (`GEMINI_PRIMARY_MODEL=gemini-3.5-flash` → `GEMINI_FALLBACK_MODEL=gemini-3.5-flash-lite`).
   - **Zero-Failure Manual Fallback:** Jika seluruh penyedia AI tidak tersedia atau timeout (12 detik/model), laporan tetap tersimpan dengan `ai_status = "fallback_manual"`, `ai_needs_manual_review = true`, checklist standar per kategori, dan dapat dipicu ulang oleh petugas lewat `POST /api/reports/[id]/retriage`.
   - **Low-Confidence Guardrail:** Hasil AI dengan `confidence_score < 0,70` otomatis menandai `ai_needs_manual_review = true`.
   - **Dual-Hydration Local Demo (`src/lib/scope-store.tsx`):** Saat aplikasi dimuat, store mencoba menghidrasi data dari endpoint `/api/*`. Apabila backend Supabase belum terhubung, aplikasi otomatis beralih ke mode simulasi lokal memakai data seed SD Negeri Kabupaten Cianjur (`src/lib/mock-data.ts`) dengan penyimpanan `localStorage` ter-debounce (180 ms), indikator jujur di header (**Data Server** vs **Mode Simulasi**), dan tombol **Reset Simulasi**.
@@ -138,7 +138,7 @@ SCOPE/
 │       ├── scoring.ts                        # Rumus S, rubrik D/T, Fast-Track, guardrails bobot, KPI
 │       ├── geo.ts                            # Haversine & evaluasi radius 500 m
 │       ├── validators.ts                     # Skema validasi Zod bersama (FE & API)
-│       ├── ai-triage.ts                      # Router AI multi-foto (Gemini -> Groq -> fallback manual)
+│       ├── ai-triage.ts                      # Router AI multi-foto (Gemini 3.5 Flash -> 3.5 Flash-Lite -> fallback manual)
 │       ├── security.ts                       # RBAC, rate limiter, magic bytes, security headers, redaksi error
 │       ├── supabase.ts                       # Client service_role & helper unggah/hapus Storage
 │       ├── api-utils.ts                      # Normalisasi baris DB, hidrasi & proyeksi data publik
@@ -177,7 +177,7 @@ npm run dev
 
 Buka `http://localhost:3000`. Karena endpoint backend belum terhubung ke Supabase, header akan menampilkan lencana **Mode Simulasi** dan aplikasi otomatis memuat data seed Kabupaten Cianjur (`src/lib/mock-data.ts`: 7 SD Negeri termasuk 2 sekolah wilayah 3T serta 5 laporan awal termasuk contoh laporan selesai untuk menguji perbandingan foto Sebelum/Sesudah). Seluruh fitur inti—pengalihan peran 1 klik, kuas sensor wajah kanvas, kompresi `<= 200 KB`, simulasi GPS `<= 500 m` / `> 500 m`, laci verifikasi anti-anchoring, guardrail bobot `K+B >= 60%`, dan pemisahan tab publik—berjalan penuh di peramban dan dapat dikembalikan ke kondisi awal kapan saja lewat tombol **Reset Simulasi**.
 
-### 2. Mode Full Backend (Supabase + Gemini / Groq)
+### 2. Mode Full Backend (Supabase + Gemini 3.5)
 
 #### Langkah A — Siapkan Variabel Lingkungan
 
@@ -192,17 +192,15 @@ cp .env.example .env.local
 | `SUPABASE_URL` | Server-only | Ya (Full mode) | URL proyek Supabase (`https://<project-ref>.supabase.co`). |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-only | Ya (Full mode) | Service role key Supabase untuk operasi tulis API (jangan pernah beri prefix `NEXT_PUBLIC_`). |
 | `GEMINI_API_KEY` | Server-only | Direkomendasikan | API key Google AI Studio untuk triase multi-foto dan pengecekan privasi Lapis 2. Tanpa kunci ini, sistem jatuh aman ke `fallback_manual`. |
-| `GEMINI_PRIMARY_MODEL` | Server-only | Opsional | Default: `gemini-3.8-flash` (pastikan ID model aktif pada akun AI Studio Anda). |
+| `GEMINI_PRIMARY_MODEL` | Server-only | Opsional | Default: `gemini-3.5-flash`. |
 | `GEMINI_FALLBACK_MODEL` | Server-only | Opsional | Default: `gemini-3.5-flash-lite` (otomatis dipanggil bila primary gagal/timeout). |
-| `GROQ_API_KEY` | Server-only | Opsional | Kunci Groq untuk fallback lintas penyedia. |
-| `GROQ_VISION_MODEL` | Server-only | Opsional | Default: `meta-llama/llama-4-scout-17b-16e-instruct`. |
 | `SCOPE_REQUIRE_ROLE_HEADER` | Server-only | Opsional | Default: `false`. Set `true` untuk menolak permintaan API yang tidak menyertakan header peran eksplisit (`401`). |
 | `SCOPE_ADMIN_TOKEN` | Server-only | Opsional | Jika diisi, seluruh mutasi khusus Admin Dinas/Korwil mewajibkan header `Authorization: Bearer <token>` atau `X-Admin-Token`. |
 | `ALLOWED_ORIGINS` | Server-only | Opsional | Daftar origin CORS tambahan dipisahkan koma (selain same-origin, `localhost`, `*.vercel.app`, `*.web.app`, `*.firebaseapp.com`). |
 | `NEXT_PUBLIC_SUPABASE_URL` | Publik | Opsional | Disiapkan bila diperlukan client Supabase read-only di sisi peramban. |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Publik | Opsional | Anon key read-only Supabase (dibatasi RLS hanya untuk `SELECT`). |
 
-> **Catatan Keamanan:** Server secara aktif menolak permintaan API (`HTTP 500 PUBLIC_SECRET_LEAK_DETECTED`) apabila kunci rahasia (`GEMINI_API_KEY`, `GROQ_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) tidak sengaja diletakkan di bawah prefix `NEXT_PUBLIC_` atau `VITE_`.
+> **Catatan Keamanan:** Server secara aktif menolak permintaan API (`HTTP 500 PUBLIC_SECRET_LEAK_DETECTED`) apabila kunci rahasia (`GEMINI_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) tidak sengaja diletakkan di bawah prefix `NEXT_PUBLIC_` atau `VITE_`.
 
 #### Langkah B — Jalankan Migrasi & Seed SQL di Supabase
 
@@ -264,7 +262,7 @@ Suite pengujian otomatis dijalankan dengan `npm test` (`vitest run`) dan mencaku
 - `src/lib/__tests__/scoring.test.ts` & `tests/scoring.test.ts` — Verifikasi rumus prioritas, bukti anti-bias sekolah 3T vs sekolah kota besar, sub-ranking *Safety Fast-Track*, aturan keselarasan `|ΔK| <= 1`, guardrail bobot, pemisahan antrean publik, serta template penjelasan peringkat.
 - `tests/geo.test.ts` — Akurasi perhitungan Haversine dan *soft guardrail* radius 500 m (termasuk ketiadaan GPS).
 - `tests/validators.test.ts` — Validasi Zod multi-foto, batas ukuran 300 KB, tipe MIME, batas `affected_students`, dan guardrail bobot.
-- `tests/ai-triage.test.ts` — Normalisasi payload AI, penolakan privasi wajah Lapis 2, *low-confidence guardrail* `< 0,70`, pemotongan koordinat `0–1000`, dan rantai fallback Gemini → Groq → `fallback_manual`.
+- `tests/ai-triage.test.ts` — Normalisasi payload AI, penolakan privasi wajah Lapis 2, *low-confidence guardrail* `< 0,70`, pemotongan koordinat `0–1000`, dan rantai fallback `gemini-3.5-flash` → `gemini-3.5-flash-lite` → `fallback_manual`.
 - `tests/api-routes.test.ts` — Pengujian integrasi route handler (RBAC `403`, anti-spam `409`, penolakan privasi `422` tanpa mengunggah ke Storage, verifikasi & koreksi data, kewajiban foto selesai, serta redaksi tampilan publik).
 - `tests/security.test.ts` — Pengujian rate limiter, *magic bytes* gambar (termasuk penolakan SVG/HTML), deteksi kebocoran kunci publik, dan sanitasi pesan error.
 - `tests/ui-utils.test.ts` — Utilitas UI untuk kontrol slider/clamp, pemetaan warna semantik status, dan format desimal bahasa Indonesia.

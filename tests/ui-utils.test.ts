@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseAiAnalysisDetail } from "@/lib/ai-analysis";
+import { dataUrlToUploadFile } from "@/lib/image-utils";
 import { SEED_REPORTS } from "@/lib/mock-data";
 import { STATUS_ORDER } from "@/lib/scoring";
 import type { RoleType } from "@/lib/types";
@@ -77,5 +78,30 @@ describe("SCOPE UI Utility Helpers & Seed Commentary Integrity", () => {
         report.ai_checklist_json.length
       );
     }
+  });
+});
+
+describe("dataUrlToUploadFile (CSP connect-src regression)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("mendekode data:image/jpeg;base64 secara langsung tanpa memanggil fetch()", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new TypeError("Failed to fetch"));
+
+    const jpegHeader = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    const base64 = Buffer.from(jpegHeader).toString("base64");
+    const file = await dataUrlToUploadFile(
+      `data:image/jpeg;base64,${base64}`,
+      "report-photo-1"
+    );
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(file.name).toBe("report-photo-1.jpg");
+    expect(file.type).toBe("image/jpeg");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    expect(Array.from(bytes.slice(0, 3))).toEqual([0xff, 0xd8, 0xff]);
   });
 });

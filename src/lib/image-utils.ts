@@ -127,6 +127,37 @@ export async function dataUrlToUploadFile(
     return dataUrlToUploadFile(jpegUrl, filenameBase);
   }
 
+  if (dataUrl.startsWith("data:")) {
+    const commaIndex = dataUrl.indexOf(",");
+    if (commaIndex === -1) {
+      throw new Error("Format data URL foto tidak valid.");
+    }
+    const meta = dataUrl.slice(5, commaIndex);
+    const payload = dataUrl.slice(commaIndex + 1);
+    const rawMime = meta.split(";")[0]?.trim().toLowerCase() ?? "";
+    const mime = rawMime.startsWith("image/") ? rawMime : "image/jpeg";
+    const isBase64 = /;base64(?:;|$)/i.test(meta);
+
+    let bytes: Uint8Array<ArrayBuffer>;
+    if (isBase64) {
+      const binary = atob(payload);
+      const buffer = new ArrayBuffer(binary.length);
+      bytes = new Uint8Array(buffer);
+      for (let i = 0; i < binary.length; i += 1) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+    } else {
+      const encoded = new TextEncoder().encode(decodeURIComponent(payload));
+      const buffer = new ArrayBuffer(encoded.byteLength);
+      bytes = new Uint8Array(buffer);
+      bytes.set(encoded);
+    }
+
+    const ext =
+      mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : "jpg";
+    return new File([bytes], `${filenameBase}.${ext}`, { type: mime });
+  }
+
   const res = await fetch(dataUrl);
   const blob = await res.blob();
   const mime =

@@ -31,7 +31,7 @@ const nextConfig: NextConfig = {
             value: [
               "default-src 'self'",
               "img-src 'self' data: blob: https://*.supabase.co https://placehold.co https://*.tile.openstreetmap.org",
-              "connect-src 'self' https://*.supabase.co",
+              "connect-src 'self' data: blob: https://*.supabase.co",
               "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
               "style-src 'self' 'unsafe-inline'",
               "frame-ancestors 'none'",

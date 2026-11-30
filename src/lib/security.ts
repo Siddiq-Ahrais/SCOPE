@@ -98,10 +98,8 @@ export function checkRateLimit(
 export function assertNoPublicSecretLeak(): { ok: true } | { ok: false; leakedVars: string[] } {
   const forbiddenPublicVars = [
     "NEXT_PUBLIC_GEMINI_API_KEY",
-    "NEXT_PUBLIC_GROQ_API_KEY",
     "NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY",
     "VITE_GEMINI_API_KEY",
-    "VITE_GROQ_API_KEY",
     "VITE_SUPABASE_SERVICE_ROLE_KEY",
   ];
 
@@ -527,7 +525,6 @@ export function sanitizeServerError(
   // Redact potential API keys or JWT tokens if present in an error string
   const redacted = msg
     .replace(/AIza[0-9A-Za-z\-_]{20,}/g, "[REDACTED_GEMINI_KEY]")
-    .replace(/gsk_[0-9A-Za-z]{20,}/g, "[REDACTED_GROQ_KEY]")
     .replace(/eyJ[0-9A-Za-z\-_]+\.[0-9A-Za-z\-_]+\.[0-9A-Za-z\-_]+/g, "[REDACTED_JWT]");
   return redacted;
 }

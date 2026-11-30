@@ -184,7 +184,7 @@ describe("SCOPE Security Layer (PRD v2.0 — Argon Hardening)", () => {
                 needs_field_verification: false,
                 verification_tier: "dinas_kabupaten",
                 ai_status: "completed",
-                ai_model_used: "gemini-3.8-flash",
+                ai_model_used: "gemini-3.5-flash",
                 ai_severity: "Berat",
                 ai_recommended_k: 5,
                 ai_recommended_b: 5,
@@ -377,10 +377,9 @@ describe("SCOPE Security Layer (PRD v2.0 — Argon Hardening)", () => {
       expect(leak.ok).toBe(false);
 
       const scrubbed = sanitizeServerError(
-        new Error("Failed call with key AIzaSyLeakedSecretKey1234567890 and gsk_123456789012345678901234")
+        new Error("Failed call with key AIzaSyLeakedSecretKey1234567890")
       );
       expect(scrubbed).toContain("[REDACTED_GEMINI_KEY]");
-      expect(scrubbed).toContain("[REDACTED_GROQ_KEY]");
       expect(scrubbed).not.toContain("AIzaSyLeakedSecretKey1234567890");
     });
   });
